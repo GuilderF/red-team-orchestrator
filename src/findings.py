@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS findings (
     title TEXT NOT NULL,
     details TEXT,
     source TEXT,
+    status TEXT DEFAULT 'open',
+    evidence TEXT,
     created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_findings_host ON findings(host);
@@ -78,6 +80,16 @@ class FindingsStore:
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Adiciona colunas novas a bases antigas (status/evidence) sem recriar."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(findings)").fetchall()}
+        if "status" not in cols:
+            self._conn.execute("ALTER TABLE findings ADD COLUMN status TEXT DEFAULT 'open'")
+        if "evidence" not in cols:
+            self._conn.execute("ALTER TABLE findings ADD COLUMN evidence TEXT")
+        self._conn.commit()
 
     def add_finding(
         self,
@@ -115,7 +127,7 @@ class FindingsStore:
 
     def list_findings(self, host: str | None = None) -> list[dict]:
         cols = ["host", "port", "service", "version", "finding_type", "severity",
-                "cve", "title", "details", "source"]
+                "cve", "title", "details", "source", "status", "evidence"]
         if host:
             rows = self._conn.execute(
                 "SELECT " + ", ".join(cols) + " FROM findings WHERE host = ? ORDER BY id",
@@ -133,6 +145,26 @@ class FindingsStore:
 
     def count(self) -> int:
         return self._conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0]
+
+    def set_status(self, host: str, title: str, status: str, cve: str | None = None) -> int:
+        """Marca o achado como 'confirmed'/'refuted'/... Devolve nº de linhas afetadas."""
+        q = "UPDATE findings SET status = ? WHERE host = ? AND title = ?"
+        args: list = [status, host, title]
+        if cve:
+            q += " AND COALESCE(cve,'') = COALESCE(?,'')"
+            args.append(cve)
+        cur = self._conn.execute(q, args)
+        self._conn.commit()
+        return cur.rowcount
+
+    def attach_evidence(self, host: str, title: str, evidence: str) -> int:
+        """Vincula um arquivo de evidência (caminho) a um achado."""
+        cur = self._conn.execute(
+            "UPDATE findings SET evidence = ? WHERE host = ? AND title = ?",
+            (evidence, host, title),
+        )
+        self._conn.commit()
+        return cur.rowcount
 
     def report(self, host: str | None = None) -> str:
         """Relatório determinístico: veredito (vulnerável/não) POR HOST + achados.
@@ -179,11 +211,15 @@ class FindingsStore:
                 sev = f" [{f['severity']}]" if f.get("severity") else ""
                 cve = f" ({f['cve']})" if f.get("cve") else ""
                 port = f" porta {f['port']}" if f.get("port") else ""
-                line = f"  -{sev}{cve}{port} {f['title']}"
+                status = f.get("status") or "open"
+                st = "" if status == "open" else f" [{status}]"
+                line = f"  -{sev}{cve}{port}{st} {f['title']}"
                 if f.get("version"):
                     line += f" — {f['version']}"
                 if f.get("details"):
                     line += f" — {f['details']}"
+                if f.get("evidence"):
+                    line += f" — evidência: {f['evidence']}"
                 lines.append(line)
         return "\n".join(lines)
 

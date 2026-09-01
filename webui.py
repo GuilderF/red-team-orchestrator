@@ -41,6 +41,7 @@ from src.tools.inventory import build_inventory_tools
 from src.tools.models import build_model_tools
 from src.tools.msf import build_msf_tools
 from src.tools.vuln import build_vuln_tools
+from src.tools.evidence import build_evidence_tools
 from src.worker import Worker, build_worker_tools
 
 ROOT = Path(__file__).resolve().parent
@@ -129,6 +130,7 @@ class AgentDriver:
         build_inventory_tools(registry)
         build_model_tools(registry)
         build_batch_tools(registry)
+        build_evidence_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 

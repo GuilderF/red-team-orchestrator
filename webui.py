@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""Interface web (estilo Ultron) para o orquestrador de red team.
+
+Servidor HTTP stdlib + SSE: o navegador recebe os eventos do agente em tempo
+real (pensamentos, chamadas de ferramenta, resultados, estado do gate) e
+renderiza um dashboard com estética Ultron.
+
+Uso:
+    python3 webui.py            # sobe em http://127.0.0.1:9000
+    ULTRON_PORT=9090 python3 webui.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from src.gate import AuthorizationGate, GateError
+from src.llm import LLMClient, LLMError
+from src.orchestrator import Orchestrator
+from src.roe import ROE_SYSTEM_PROMPT
+from src.findings import get_store
+from src.mission_log import MissionLogger
+from src.targets import build_targets_tools
+from src.tools.network import build_network_tools
+from src.tools.registry import ToolRegistry
+from src.tools.system import build_system_tools
+from src.tools.cve import build_cve_tools
+from src.tools.findings import build_findings_tools
+from src.tools.inventory import build_inventory_tools
+from src.tools.models import build_model_tools
+from src.tools.msf import build_msf_tools
+from src.tools.vuln import build_vuln_tools
+from src.worker import Worker, build_worker_tools
+
+ROOT = Path(__file__).resolve().parent
+
+
+def _index_html() -> bytes:
+    # Lido a cada requisição para permitir editar web/index.html sem reiniciar o servidor.
+    return (ROOT / "web" / "index.html").read_text(encoding="utf-8").encode("utf-8")
+
+
+class EventBus:
+    """Pub/sub thread-safe de eventos (JSON) para os clientes SSE."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._subs: list[queue.Queue] = []
+
+    def publish(self, event: dict[str, Any]) -> None:
+        with self._lock:
+            subs = list(self._subs)
+        for q in subs:
+            try:
+                q.put_nowait(event)
+            except queue.Full:
+                pass
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=2000)
+        with self._lock:
+            self._subs.append(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self._lock:
+            if q in self._subs:
+                self._subs.remove(q)
+
+
+class StreamingLLM:
+    """Wraps LLMClient para SEMPRE streamar os deltas via on_delta."""
+
+    def __init__(self, llm: LLMClient, on_delta) -> None:
+        self._llm = llm
+        self._on_delta = on_delta
+
+    def chat_completion(self, messages, tools=None, **kw):
+        return self._llm.chat_completion(
+            messages, tools=tools, on_delta=self._on_delta, **kw
+        )
+
+
+class AgentDriver:
+    """Constrói o agente e dirige o fluxo do gate, publicando eventos no bus."""
+
+    def __init__(self, bus: EventBus) -> None:
+        self.bus = bus
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        self.cfg = cfg
+        self.gate = AuthorizationGate()
+        self._thinking_mode = True  # modo pensamento: mostra o raciocínio do Qwen3
+        self._lock = threading.Lock()
+
+        remote_url = cfg["server"].get("remote_url", "").strip()
+        api_key = cfg["server"].get("api_key", "").strip() or None
+        base_url = remote_url or f"http://{cfg['server']['host']}:{cfg['server']['port']}"
+        self._remote = bool(remote_url)
+        self.base_url = base_url
+        self.api_key = api_key
+        self.models = cfg.get("models") or {}
+        self.current_model = cfg.get("current_model", "")
+        self.pod = cfg.get("pod") or {}
+
+        base_llm = LLMClient(base_url=base_url, api_key=api_key)
+        self.llm = StreamingLLM(base_llm, self._on_delta)
+
+        registry = ToolRegistry(self.gate)
+        build_network_tools(registry)
+        build_system_tools(registry)
+        build_targets_tools(registry)
+        build_vuln_tools(registry)
+        build_cve_tools(registry)
+        build_findings_tools(registry)
+        build_msf_tools(registry)
+        build_inventory_tools(registry)
+        build_model_tools(registry)
+        worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
+        build_worker_tools(registry, worker)
+
+        self.registry = registry
+        self.orch = Orchestrator(
+            llm=self.llm,
+            registry=registry,
+            system_prompt=self._system_prompt(),
+            logger=MissionLogger(
+                model=self.current_model,
+                config={
+                    "max_steps": cfg["orchestrator"]["max_steps"],
+                    "temperature": cfg["orchestrator"].get("temperature", 0.2),
+                    "max_tokens": cfg["orchestrator"].get("max_tokens", 2048),
+                    "context_size": cfg["server"].get("context_size", 16384),
+                    "thinking": self._thinking_mode,
+                },
+            ),
+            max_steps=cfg["orchestrator"]["max_steps"],
+            max_history_messages=64,
+            max_context_tokens=cfg["orchestrator"].get("prompt_budget_tokens", 5500),
+            context_size=cfg["server"].get("context_size", 16384),
+            max_tokens=cfg["orchestrator"].get("max_tokens", 2048),
+            progress=self._on_progress,
+        )
+
+    def _system_prompt(self) -> str:
+        if self._remote and not self._thinking_mode:
+            return "/no_think\n" + ROE_SYSTEM_PROMPT
+        return ROE_SYSTEM_PROMPT
+
+    def set_thinking(self, on: bool) -> None:
+        self._thinking_mode = on
+        self.orch.system_prompt = self._system_prompt()
+
+    # ------------------------------------------------------------------
+    # Eventos -> bus
+    # ------------------------------------------------------------------
+    def _on_delta(self, kind: str, text: str) -> None:
+        self.bus.publish({"type": "thought", "kind": kind, "text": text})
+
+    def _on_progress(self, event: str, detail: str) -> None:
+        if event == "thinking":
+            self.bus.publish({"type": "thinking", "detail": detail})
+        elif event == "tool_call":
+            name, _, args = detail.partition(" ")
+            self.bus.publish({"type": "tool_call", "name": name, "args": args.strip()})
+        elif event == "tool_result":
+            self.bus.publish({"type": "tool_result", "text": detail})
+        # "final" é publicado pelo _run (com steps) — não duplicar aqui.
+
+    def _publish_state(self) -> None:
+        self.bus.publish(
+            {
+                "type": "state",
+                "state": self.gate.state.value,
+                "objective": self.gate.objective,
+                "scope": self.gate.scope,
+            }
+        )
+
+    # ------------------------------------------------------------------
+    # Ações do gate (chamadas pelos endpoints HTTP)
+    # ------------------------------------------------------------------
+    def declare_objective(self, objective: str) -> dict:
+        with self._lock:
+            echo = self.gate.declare_objective(objective)
+            self._publish_state()
+            return {"echo": echo}
+
+    def confirm_objective(self) -> dict:
+        with self._lock:
+            self.gate.confirm_objective()  # -> RUNNING (escopo removido)
+            objective = self.gate.objective
+            get_store().clear()
+            self._publish_state()
+            threading.Thread(target=self._run, args=(objective,), daemon=True).start()
+            return {"state": "RUNNING"}
+
+    def reject(self) -> dict:
+        with self._lock:
+            try:
+                self.gate.reject_objective()
+            except GateError:
+                pass
+            self._publish_state()
+            return {"state": self.gate.state.value}
+
+    def continue_conversation(self, message: str) -> dict:
+        """DONE -> RUNNING: continua a conversa com um follow-up (mantém escopo)."""
+        with self._lock:
+            try:
+                self.gate.resume()
+            except GateError:
+                return {"error": "não há missão concluída para continuar"}
+            self._publish_state()
+            threading.Thread(
+                target=self._run, args=(message,), kwargs={"resume": True}, daemon=True
+            ).start()
+            return {"state": "RUNNING"}
+
+    def new_objective(self) -> dict:
+        """Volta a IDLE para um novo objetivo (zera escopo)."""
+        with self._lock:
+            try:
+                self.gate.reset()
+            except GateError:
+                pass
+            self._publish_state()
+            return {"state": self.gate.state.value}
+
+    def _run(self, objective: str, resume: bool = False) -> None:
+        try:
+            result = self.orch.run(objective, self.gate, resume=resume)
+        except GateError as e:
+            self.bus.publish({"type": "error", "text": f"BLOQUEADO (gate): {e}"})
+            return
+        except LLMError as e:
+            self.bus.publish({"type": "error", "text": f"Erro no llama-server: {e}"})
+            return
+        except Exception as e:  # noqa: BLE001
+            self.bus.publish({"type": "error", "text": f"Erro: {e}"})
+            return
+        self.bus.publish(
+            {
+                "type": "final",
+                "text": result.get("final", ""),
+                "steps": result.get("steps", 0),
+            }
+        )
+        self.bus.publish({"type": "report", "text": get_store().report()})
+        try:
+            self.gate.mark_done()
+        except GateError:
+            pass
+        self._publish_state()
+
+    def _ssh_run(self, remote_cmd: str) -> str:
+        """Roda um comando no pod via proxy SSH (exige PTY + stdin)."""
+        pod = self.pod
+        ssh_user = pod.get("ssh_user", "xxq4lpungkm6wk-644116a0")
+        ssh_key = os.path.expanduser(pod.get("ssh_key", "~/.ssh/id_ed25519"))
+        cmd = [
+            "ssh", "-tt", "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-i", ssh_key,
+            f"{ssh_user}@ssh.runpod.io",
+        ]
+        r = subprocess.run(
+            cmd, input=remote_cmd + "\nexit\n", capture_output=True, encoding="utf-8", errors="replace", timeout=120
+        )
+        return ((r.stdout or "") + (r.stderr or "")).strip()
+
+    def _model_http_code(self) -> str:
+        try:
+            req = urllib.request.Request(
+                self.base_url + "/v1/models",
+                headers={"User-Agent": "curl/8.0", "Authorization": f"Bearer {self.api_key or ''}"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return str(r.status)
+        except Exception:  # noqa: BLE001
+            return "000"
+
+    def switch_model(self, model_id: str) -> dict:
+        if model_id not in self.models:
+            return {"error": f"modelo desconhecido: {model_id}"}
+        path = self.models[model_id]
+        with self._lock:
+            self.bus.publish({"type": "model", "state": "switching", "model": model_id})
+            threading.Thread(target=self._do_switch, args=(model_id, path), daemon=True).start()
+            return {"state": "switching", "model": model_id}
+
+    def _do_switch(self, model_id: str, path: str) -> None:
+        try:
+            self._ssh_run(f"bash /workspace/start.sh '{path}'")
+            cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+            cfg["current_model"] = model_id
+            (ROOT / "config.json").write_text(
+                json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            self.current_model = model_id
+            for _ in range(14):  # ~70s p/ carregar o modelo na VRAM
+                time.sleep(5)
+                if self._model_http_code() == "200":
+                    self.bus.publish({"type": "model", "state": "ready", "model": model_id})
+                    return
+            self.bus.publish(
+                {"type": "model", "state": "error", "model": model_id,
+                 "text": "modelo não respondeu a tempo"}
+            )
+        except Exception as e:  # noqa: BLE001
+            self.bus.publish({"type": "model", "state": "error", "model": model_id, "text": str(e)})
+
+    def provision_pod(self, ssh_user: str) -> dict:
+        """Provisiona um pod (do zero) via scripts/provision_pod.py, em background."""
+        ssh_user = (ssh_user or "").strip()
+        if not ssh_user:
+            return {"error": "informe o usuário SSH do pod (ex.: 1ij3i8bggxdgog-644121ce)"}
+        self.bus.publish({"type": "provision", "text": f"Provisionando pod {ssh_user} ..."})
+        threading.Thread(target=self._do_provision, args=(ssh_user,), daemon=True).start()
+        return {"state": "provisioning"}
+
+    def _do_provision(self, ssh_user: str) -> None:
+        script = str(ROOT / "scripts" / "provision_pod.py")
+        try:
+            proc = subprocess.Popen(
+                ["python3", script, "--ssh-user", ssh_user],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+            )
+        except FileNotFoundError:
+            self.bus.publish({"type": "provision", "text": "ERRO: scripts/provision_pod.py não encontrado.", "done": True})
+            return
+        for line in proc.stdout:
+            line = line.rstrip("\n")
+            if line:
+                self.bus.publish({"type": "provision", "text": line})
+        proc.wait()
+        if proc.returncode == 0:
+            self.bus.publish({"type": "provision", "text": "Provisionamento concluído. Recarregue a página para usar o novo pod.", "done": True})
+        else:
+            self.bus.publish({"type": "provision", "text": f"Provisionamento falhou (exit {proc.returncode}).", "done": True})
+
+    def snapshot(self) -> dict:
+        return {
+            "state": self.gate.state.value,
+            "objective": self.gate.objective,
+            "scope": self.gate.scope,
+            "tools": self.registry.names(),
+            "remote": self._remote,
+            "thinking": self._thinking_mode,
+            "models": list(self.models.keys()),
+            "current_model": self.current_model,
+        }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "UltronWeb/1.0"
+
+    def log_message(self, *args) -> None:  # silencia o log de acesso
+        pass
+
+    def _json(self, obj, status: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _driver(self) -> AgentDriver:
+        return self.server.driver  # type: ignore[attr-defined]
+
+    def do_GET(self) -> None:
+        if self.path in ("/", "/index.html"):
+            body = _index_html()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/state":
+            self._json(self._driver().snapshot())
+        elif self.path == "/api/models":
+            d = self._driver()
+            self._json({"models": d.models, "current": d.current_model})
+        elif self.path == "/api/events":
+            self._sse()
+        else:
+            self.send_error(404)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            return json.loads(raw.decode("utf-8") or "{}")
+        except json.JSONDecodeError:
+            return {}
+
+    def do_POST(self) -> None:
+        data = self._read_json()
+        driver = self._driver()
+        try:
+            if self.path == "/api/objective":
+                obj = str(data.get("objective", "")).strip()
+                if not obj:
+                    self._json({"error": "objetivo vazio"}, 400)
+                    return
+                self._json(driver.declare_objective(obj))
+            elif self.path == "/api/confirm":
+                self._json(driver.confirm_objective())
+            elif self.path == "/api/reject":
+                self._json(driver.reject())
+            elif self.path == "/api/thinking":
+                driver.set_thinking(bool(data.get("on", True)))
+                self._json({"thinking": driver._thinking_mode})
+            elif self.path == "/api/continue":
+                msg = str(data.get("message", "")).strip()
+                if not msg:
+                    self._json({"error": "mensagem vazia"}, 400)
+                    return
+                self._json(driver.continue_conversation(msg))
+            elif self.path == "/api/new":
+                self._json(driver.new_objective())
+            elif self.path == "/api/model":
+                mid = str(data.get("model", "")).strip()
+                if not mid:
+                    self._json({"error": "modelo vazio"}, 400)
+                    return
+                self._json(driver.switch_model(mid))
+            elif self.path == "/api/provision":
+                self._json(driver.provision_pod(str(data.get("ssh_user", ""))))
+            else:
+                self.send_error(404)
+        except GateError as e:
+            self._json({"error": str(e)}, 409)
+
+    def _sse(self) -> None:
+        q = self.server.bus.subscribe()  # type: ignore[attr-defined]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        try:
+            self.wfile.write(
+                ("data: " + json.dumps({"type": "hello"}) + "\n\n").encode("utf-8")
+            )
+            self.wfile.flush()
+            while True:
+                try:
+                    ev = q.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                line = "data: " + json.dumps(ev, ensure_ascii=False) + "\n\n"
+                self.wfile.write(line.encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self.server.bus.unsubscribe(q)  # type: ignore[attr-defined]
+
+
+def main() -> int:
+    port = int(os.environ.get("ULTRON_PORT", "9000"))
+    bus = EventBus()
+    driver = AgentDriver(bus)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.bus = bus  # type: ignore[attr-defined]
+    httpd.driver = driver  # type: ignore[attr-defined]
+    print(f"[ULTRON] interface web em http://127.0.0.1:{port}")
+    print(f"[ULTRON] modelo: {'remoto' if driver._remote else 'local'}, "
+          f"ferramentas: {len(driver.registry.names())}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

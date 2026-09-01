@@ -1,0 +1,28 @@
+# Modelos de IA (baixáveis, gigantes)
+models/
+*.gguf
+
+# Binários (llama.cpp, subfinder)
+bin/
+
+# Base NVD local (baixável via scripts/build_cve_db.py)
+data/nvd/
+
+# Logs e artefatos de missão
+logs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Hermes (planos locais de trabalho)
+.hermes/
+
+# Segredos e estado local — NUNCA versionar
+.redteam/
+config.json
+shodan*.json
+shodan*.txt

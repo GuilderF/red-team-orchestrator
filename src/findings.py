@@ -1,0 +1,220 @@
+"""Findings store (SQLite): fonte de verdade dos achados do agente.
+
+As tools determinísticas gravam achados aqui; o relatório final é gerado desta
+base (não da memória do LLM), eliminando alucinação e repetição. O agente também
+pode registrar achados manualmente via record_finding e consultar/emitir o
+relatório via report_findings.
+"""
+
+from __future__ import annotations
+
+import datetime
+import sqlite3
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path.home() / ".redteam" / "findings.db"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host TEXT NOT NULL,
+    port TEXT,
+    service TEXT,
+    version TEXT,
+    finding_type TEXT,
+    severity TEXT,
+    cve TEXT,
+    title TEXT NOT NULL,
+    details TEXT,
+    source TEXT,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_findings_host ON findings(host);
+CREATE TABLE IF NOT EXISTS targets (
+    host TEXT PRIMARY KEY
+);
+"""
+
+_SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+def _sev_key(sev: str | None) -> int:
+    return _SEV_ORDER.get((sev or "").lower(), 5)
+
+
+# Severidades que tornam um host "VULNERÁVEL" (low/info não contam como vuln).
+_VULN_SEVS = {"critical", "high", "medium"}
+
+
+def _verdict(findings: list[dict]) -> tuple[bool, dict[str, int]]:
+    """(vulnerável?, contagem por severidade)."""
+    counts: dict[str, int] = {}
+    for f in findings:
+        s = (f.get("severity") or "info").lower()
+        counts[s] = counts.get(s, 0) + 1
+    return any(s in _VULN_SEVS for s in counts), counts
+
+
+_store: "FindingsStore | None" = None
+
+
+def init_store(path: Path | str | None = None) -> "FindingsStore":
+    global _store
+    _store = FindingsStore(path or DEFAULT_DB_PATH)
+    return _store
+
+
+def get_store() -> "FindingsStore":
+    global _store
+    if _store is None:
+        _store = FindingsStore(DEFAULT_DB_PATH)
+    return _store
+
+
+class FindingsStore:
+    def __init__(self, path: Path | str | None = None):
+        self.path = Path(path or DEFAULT_DB_PATH)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._conn.executescript(_SCHEMA)
+        self._conn.commit()
+
+    def add_finding(
+        self,
+        host: str,
+        title: str,
+        *,
+        finding_type: str | None = None,
+        port: str | None = None,
+        service: str | None = None,
+        version: str | None = None,
+        severity: str | None = None,
+        cve: str | None = None,
+        details: str | None = None,
+        source: str | None = None,
+    ) -> int | None:
+        """Insere um achado; devolve o id, ou None se duplicado."""
+        host = (host or "").strip()
+        title = (title or "").strip()
+        if not host or not title:
+            return None
+        dup = self._conn.execute(
+            "SELECT id FROM findings WHERE host = ? AND title = ? AND COALESCE(cve,'') = COALESCE(?,'')",
+            (host, title, cve or ""),
+        ).fetchone()
+        if dup:
+            return None
+        created = datetime.datetime.now(datetime.UTC).isoformat()
+        cur = self._conn.execute(
+            "INSERT INTO findings (host, port, service, version, finding_type, severity, "
+            "cve, title, details, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (host, port, service, version, finding_type, severity, cve, title, details, source, created),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def list_findings(self, host: str | None = None) -> list[dict]:
+        cols = ["host", "port", "service", "version", "finding_type", "severity",
+                "cve", "title", "details", "source"]
+        if host:
+            rows = self._conn.execute(
+                "SELECT " + ", ".join(cols) + " FROM findings WHERE host = ? ORDER BY id",
+                (host,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT " + ", ".join(cols) + " FROM findings ORDER BY host, id"
+            ).fetchall()
+        return [dict(zip(cols, r)) for r in rows]
+
+    def hosts(self) -> list[str]:
+        rows = self._conn.execute("SELECT DISTINCT host FROM findings ORDER BY host").fetchall()
+        return [r[0] for r in rows]
+
+    def count(self) -> int:
+        return self._conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0]
+
+    def report(self, host: str | None = None) -> str:
+        """Relatório determinístico: veredito (vulnerável/não) POR HOST + achados.
+
+        Inclui os alvos declarados (via load_targets) mesmo SEM achado, marcando-os
+        explicitamente como "nenhuma vulnerabilidade identificada" — para o
+        relatório responder claramente, por host, se ele é vulnerável ou não.
+        """
+        if host:
+            hosts = [host]
+        else:
+            hosts: list[str] = []
+            for h in self.targets() + self.hosts():
+                if h not in hosts:
+                    hosts.append(h)
+            if not hosts:
+                return "(nenhum achado registrado)"
+        lines: list[str] = []
+        total = 0
+        vuln_hosts = 0
+        for h in hosts:
+            fs = self.list_findings(h)
+            total += len(fs)
+            if _verdict(fs)[0]:
+                vuln_hosts += 1
+        lines.append(
+            f"Relatório de achados — {total} achado(s) em {len(hosts)} host(s) "
+            f"analisado(s); {vuln_hosts} host(s) VULNERÁVEL(is):"
+        )
+        for h in hosts:
+            findings = self.list_findings(h)
+            findings.sort(key=lambda f: _sev_key(f.get("severity")))
+            lines.append("")
+            if not findings:
+                lines.append(f"[{h}] — nenhum achado → NENHUMA VULNERABILIDADE IDENTIFICADA")
+                continue
+            vulnerable, counts = _verdict(findings)
+            sev_str = ", ".join(
+                f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _sev_key(kv[0]))
+            )
+            verdict = "VULNERÁVEL" if vulnerable else "SEM VULNERABILIDADE CRÍTICA (apenas low/info)"
+            lines.append(f"[{h}] — {len(findings)} achado(s) [{sev_str}] → {verdict}")
+            for f in findings:
+                sev = f" [{f['severity']}]" if f.get("severity") else ""
+                cve = f" ({f['cve']})" if f.get("cve") else ""
+                port = f" porta {f['port']}" if f.get("port") else ""
+                line = f"  -{sev}{cve}{port} {f['title']}"
+                if f.get("version"):
+                    line += f" — {f['version']}"
+                if f.get("details"):
+                    line += f" — {f['details']}"
+                lines.append(line)
+        return "\n".join(lines)
+
+    def set_targets(self, hosts) -> None:
+        """Define a lista de alvos do objetivo (para acompanhar progresso)."""
+        self._conn.execute("DELETE FROM targets")
+        for h in hosts:
+            h = str(h).strip()
+            if h and h != "*":
+                self._conn.execute("INSERT OR IGNORE INTO targets (host) VALUES (?)", (h,))
+        self._conn.commit()
+
+    def targets(self) -> list[str]:
+        rows = self._conn.execute("SELECT host FROM targets ORDER BY host").fetchall()
+        return [r[0] for r in rows]
+
+    def pending_targets(self) -> list[str]:
+        """Alvos ainda sem nenhum achado (proxy de 'não escaneado')."""
+        rows = self._conn.execute(
+            "SELECT t.host FROM targets t WHERE NOT EXISTS "
+            "(SELECT 1 FROM findings f WHERE f.host = t.host) ORDER BY t.host"
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def clear(self) -> None:
+        self._conn.execute("DELETE FROM findings")
+        self._conn.execute("DELETE FROM targets")
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+        global _store
+        if _store is self:
+            _store = None

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""CLI do agente orquestrador de red team.
+
+Fluxo: objetivo -> confirmação do objetivo -> RUNNING.
+Nenhuma ferramenta executa antes de o gate chegar a RUNNING (garantido no código).
+Uso: python3 main.py [--model <id>]   (ex.: --model glm-4.7-flash)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from src.gate import AuthorizationGate, GateError
+from src.llm import LLMClient, LLMError
+from src.orchestrator import Orchestrator
+from src.roe import ROE_SYSTEM_PROMPT
+from src.findings import get_store
+from src.mission_log import MissionLogger
+from src.targets import build_targets_tools, looks_like_file, parse_hosts_input
+from src.ui import make_progress
+from src.tools.network import build_network_tools
+from src.tools.registry import ToolRegistry
+from src.tools.system import build_system_tools
+from src.tools.cve import build_cve_tools
+from src.tools.findings import build_findings_tools
+from src.tools.inventory import build_inventory_tools
+from src.tools.models import build_model_tools
+from src.tools.msf import build_msf_tools
+from src.tools.vuln import build_vuln_tools
+from src.worker import Worker, build_worker_tools
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+def load_config() -> dict:
+    cfg_path = Path(__file__).resolve().parent / "config.json"
+    return json.loads(cfg_path.read_text(encoding="utf-8"))
+
+
+def yes_no(prompt: str) -> bool:
+    while True:
+        ans = input(prompt + " [s/N] ").strip().lower()
+        if ans in ("s", "sim", "y", "yes"):
+            return True
+        if ans in ("n", "nao", "não", "no", ""):
+            return False
+        print("Responda 's' ou 'n'.")
+
+
+def switch_model(cfg: dict, model_id: str) -> bool:
+    """Troca o modelo ativo no pod (via SSH) e atualiza o config.json."""
+    models = cfg.get("models") or {}
+    if model_id not in models:
+        print(f"Modelo '{model_id}' desconhecido. Disponíveis: {', '.join(models)}")
+        return False
+    pod = cfg.get("pod") or {}
+    ssh_user = pod.get("ssh_user", "xxq4lpungkm6wk-644116a0")
+    ssh_key = os.path.expanduser(pod.get("ssh_key", "~/.ssh/id_ed25519"))
+    path = models[model_id]
+    print(f"Trocando para {model_id} ({path}) ...")
+    cmd = [
+        "ssh", "-tt", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR",
+        "-o", "ConnectTimeout=15", "-i", ssh_key, f"{ssh_user}@ssh.runpod.io",
+    ]
+    subprocess.run(
+        cmd, input=f"bash /workspace/start.sh '{path}'\nexit\n",
+        capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+    )
+    cfg["current_model"] = model_id
+    (Path(__file__).resolve().parent / "config.json").write_text(
+        json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+    )
+    print("Servidor reiniciado. Aguarde ~30s para o modelo carregar na VRAM.")
+    return True
+
+
+def main() -> int:
+    cfg = load_config()
+    args = sys.argv[1:]
+    if "--model" in args:
+        i = args.index("--model")
+        mid = args[i + 1] if i + 1 < len(args) else ""
+        if not mid:
+            print(f"Modelos disponíveis: {', '.join(cfg.get('models', {}))}")
+            return 1
+        if not switch_model(cfg, mid):
+            return 1
+        cfg = load_config()
+    remote_url = cfg["server"].get("remote_url", "").strip()
+    api_key = cfg["server"].get("api_key", "").strip() or None
+    if remote_url:
+        base_url = remote_url
+        system_prompt = ROE_SYSTEM_PROMPT
+    else:
+        base_url = f"http://{cfg['server']['host']}:{cfg['server']['port']}"
+        system_prompt = ROE_SYSTEM_PROMPT
+    llm = LLMClient(base_url=base_url, api_key=api_key)
+    gate = AuthorizationGate()
+    registry = ToolRegistry(gate)
+    build_network_tools(registry)
+    build_system_tools(registry)
+    build_targets_tools(registry)
+    build_vuln_tools(registry)
+    build_cve_tools(registry)
+    build_findings_tools(registry)
+    build_msf_tools(registry)
+    build_inventory_tools(registry)
+    build_model_tools(registry)
+    worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
+    build_worker_tools(registry, worker)
+    mission_logger = MissionLogger(
+        model=cfg.get("current_model", ""),
+        config={
+            "max_steps": cfg["orchestrator"]["max_steps"],
+            "temperature": cfg["orchestrator"].get("temperature", 0.2),
+            "max_tokens": cfg["orchestrator"].get("max_tokens", 2048),
+            "context_size": cfg["server"].get("context_size", 16384),
+            "thinking": True,
+        },
+    )
+    orch = Orchestrator(
+        llm=llm,
+        registry=registry,
+        system_prompt=system_prompt,
+        logger=mission_logger,
+        max_steps=cfg["orchestrator"]["max_steps"],
+        max_history_messages=64,
+        max_context_tokens=cfg["orchestrator"].get("prompt_budget_tokens", 5500),
+        context_size=cfg["server"].get("context_size", 16384),
+        max_tokens=cfg["orchestrator"].get("max_tokens", 2048),
+        progress=make_progress(animated=True),
+    )
+
+    print("=== Agente Orquestrador de Red Team (autônomo, com gate) ===")
+    print(f"Modelo ativo: {cfg.get('current_model', '?')}")
+    print(f"Ferramentas disponíveis: {', '.join(registry.names())}")
+    print("Estado atual: IDLE — nada é executado até você confirmar o objetivo.\n")
+
+    while True:
+        objective = input("Objetivo (ou 'sair'): ").strip()
+        if objective.lower() in ("sair", "quit", "exit"):
+            break
+        if not objective:
+            continue
+
+        # 1) Declarar e ecoar o objetivo
+        try:
+            echo = gate.declare_objective(objective)
+        except GateError as e:
+            print(f"Erro: {e}")
+            continue
+        print("\n" + echo)
+        if not yes_no("Objetivo correto?"):
+            gate.reject_objective()
+            print("Objetivo descartado. Voltando a IDLE.\n")
+            continue
+
+        # 2) Confirmar objetivo (escopo removido: o operador assume a autorização).
+        gate.confirm_objective()
+
+        # Achados limpos para este objetivo (relatório gerado da base).
+        get_store().clear()
+        print(f"\n[RUNNING] Executando: {objective}")
+        try:
+            result = orch.run(objective, gate)
+        except GateError as e:
+            print(f"BLOQUEADO (gate): {e}")
+            continue
+        except LLMError as e:
+            print(f"Erro no llama-server: {e}")
+            print("O llama-server está rodando? (veja scripts/serve.sh)")
+            continue
+
+        print("\n=== Resultado ===")
+        print(result["final"] or "(sem resposta final)")
+        print(f"(passos ReAct: {result['steps']})")
+        print("\n=== Achados registrados (da base) ===")
+        print(get_store().report())
+        gate.mark_done()
+        gate.reset()  # DONE -> IDLE (zera escopo) para aceitar um novo objetivo
+        print("[DONE] — voltando a IDLE para um novo objetivo.\n")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

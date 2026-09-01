@@ -1,0 +1,203 @@
+"""Testes do loop ReAct com um LLM mockado (sem depender do llama-server)."""
+
+import unittest
+
+from src.gate import AuthorizationGate
+from src.llm import LLMError
+from src.orchestrator import Orchestrator
+from src.tools.registry import Tool, ToolRegistry
+
+
+class ScriptedLLM:
+    """LLM falso que devolve respostas em sequência."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def chat_completion(self, messages, tools=None, **kw):
+        self.calls.append(messages)
+        return self.responses.pop(0)
+
+
+def _tool_call(idx, name, arguments):
+    return {
+        "id": f"call_{idx}",
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }
+
+
+def _armed_gate():
+    gate = AuthorizationGate()
+    gate.declare_objective("enumerar localhost")
+    gate.confirm_objective()
+    gate.confirm_authorization(scope={"hosts": ["127.0.0.1"]})
+    return gate
+
+
+class TestReActLoop(unittest.TestCase):
+    def test_executes_tool_calls_then_finishes(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        executed = []
+        registry.register(
+            Tool(
+                name="nmap_scan",
+                description="scan",
+                parameters={},
+                func=lambda a: executed.append(a) or "portas: 22,80 abertas",
+            )
+        )
+        registry.register(
+            Tool(
+                name="http_probe",
+                description="probe",
+                parameters={},
+                func=lambda a: executed.append(a) or "HTTP/1.1 200",
+            )
+        )
+
+        llm = ScriptedLLM(
+            [
+                {"content": "", "tool_calls": [_tool_call(1, "nmap_scan", '{"target":"127.0.0.1"}')]},
+                {"content": "", "tool_calls": [_tool_call(2, "http_probe", '{"url":"http://127.0.0.1"}')]},
+                {"content": "DONE: enumeração concluída.", "tool_calls": []},
+            ]
+        )
+
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("enumerar localhost", gate)
+
+        self.assertEqual(len(executed), 2)
+        self.assertEqual(executed[0], {"target": "127.0.0.1"})
+        self.assertEqual(executed[1], {"url": "http://127.0.0.1"})
+        self.assertIn("DONE", result["final"])
+        self.assertEqual(result["steps"], 3)
+
+    def test_stops_at_max_steps(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="nmap_scan", description="s", parameters={}, func=lambda a: "x")
+        )
+        # LLM que nunca para de chamar tools.
+        llm = ScriptedLLM(
+            [
+                {"content": "", "tool_calls": [_tool_call(i, "nmap_scan", '{}')]}
+                for i in range(50)
+            ]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=3)
+        result = orch.run("loop infinito", gate)
+        self.assertEqual(result["steps"], 3)
+
+    def test_final_answer_without_tool_calls_ends_immediately(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        llm = ScriptedLLM([{"content": "DONE", "tool_calls": []}])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("nada", gate)
+        self.assertEqual(result["steps"], 1)
+        self.assertEqual(result["final"], "DONE")
+
+    def test_trims_history_to_token_budget(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="big", description="s", parameters={},
+                 func=lambda a: "x" * 20000)
+        )
+        llm = ScriptedLLM(
+            [
+                {"content": "", "tool_calls": [_tool_call(1, "big", '{}')]},
+                {"content": "DONE", "tool_calls": []},
+            ]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=5, max_context_tokens=1000)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertLessEqual(orch._estimate_tokens(), 1000)
+        self.assertEqual(orch.history[0]["role"], "system")
+        self.assertEqual(orch.history[1]["role"], "user")
+
+    def test_history_budget_accounts_for_tools_and_context(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="nmap_scan", description="scan", parameters={}, func=lambda a: "x")
+        )
+        orch = Orchestrator(
+            None, registry, "sys",
+            max_context_tokens=10000,
+            context_size=16384,
+            max_tokens=2048,
+        )
+        orch._tools_tokens = 1000
+        # 16384 - (1000 + 2048 + 256) = 13080 -> min(10000, 13080) = 10000
+        self.assertEqual(orch._history_budget(), 10000)
+        orch._tools_tokens = 6000
+        # 16384 - (6000 + 2048 + 256) = 8080 -> min(10000, 8080) = 8080
+        self.assertEqual(orch._history_budget(), 8080)
+
+    def test_gate_block_propagates_out_of_loop(self):
+        # Gate NÃO armado => dispatch deve levantar GateError, provando a barreira.
+        gate = AuthorizationGate()  # IDLE
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="nmap_scan", description="s", parameters={}, func=lambda a: "x")
+        )
+        llm = ScriptedLLM(
+            [{"content": "", "tool_calls": [_tool_call(1, "nmap_scan", '{}')]}]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        with self.assertRaises(Exception):
+            orch.run("objetivo", gate)
+        # Nenhuma tool pode ter executado.
+        self.assertEqual(gate.state, gate.state.IDLE)
+
+    def test_retries_on_tool_json_parse_error(self):
+        # Regressão: quando o servidor rejeita tool args malformados (JSON inválido),
+        # o orquestrador deve injetar uma dica corretiva e TENTAR DE NOVO.
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+
+        class FlakyLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def chat_completion(self, messages, tools=None, **kw):
+                self.calls += 1
+                if self.calls == 1:
+                    raise LLMError(
+                        "HTTP 500: Failed to parse tool call arguments as JSON: "
+                        "invalid string: missing closing quote"
+                    )
+                return {"content": "DONE", "tool_calls": []}
+
+        llm = FlakyLLM()
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertEqual(llm.calls, 2)
+        # a dica corretiva foi injetada no histórico
+        self.assertTrue(
+            any(m["role"] == "user" and "JSON" in m["content"] for m in orch.history)
+        )
+
+    def test_does_not_retry_unrelated_error(self):
+        # Erros que NÃO são de parse de JSON devem propagar (sem retry).
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+
+        class FailingLLM:
+            def chat_completion(self, messages, tools=None, **kw):
+                raise LLMError("HTTP 500: outro erro qualquer")
+
+        orch = Orchestrator(FailingLLM(), registry, "sys", max_steps=10)
+        with self.assertRaises(LLMError):
+            orch.run("objetivo", gate)
+
+
+if __name__ == "__main__":
+    unittest.main()

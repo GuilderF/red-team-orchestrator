@@ -1,0 +1,35 @@
+{
+  "model_path": "models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080,
+    "context_size": 32768,
+    "gpu_layers": 99,
+    "threads": 8,
+    "remote_url": "https://SEU_POD-8888.proxy.runpod.net",
+    "api_key": "COLE_A_API_KEY_DO_SEU_POD_AQUI"
+  },
+  "pod": {
+    "id": "SEU_POD_ID",
+    "ssh_user": "SEU_SSH_USER",
+    "ssh_key": "~/.ssh/id_ed25519"
+  },
+  "models": {
+    "qwen3.6-35b-a3b": "/workspace/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"
+  },
+  "current_model": "qwen3.6-35b-a3b",
+  "worker": {
+    "host": "127.0.0.1",
+    "port": 8081
+  },
+  "orchestrator": {
+    "max_steps": 60,
+    "temperature": 0.2,
+    "max_tokens": 4096,
+    "prompt_budget_tokens": 12000
+  },
+  "tools": {
+    "output_max_chars": 8000,
+    "timeout_s": 300
+  }
+}

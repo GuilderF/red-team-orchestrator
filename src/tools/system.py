@@ -1,0 +1,146 @@
+"""Ferramenta de execução de comandos no shell do Kali (controle TOTAL).
+
+Shell livre + sudo: o agente pode usar QUALQUER binário do Kali, com pipes,
+redirecionamentos e encadeamento, INCLUSIVE com sudo (a senha em
+~/.redteam/sudo_pass é injetada via SUDO_ASKPASS). A barreira real é o gate:
+todo host no comando é validado contra o escopo autorizado (host_scan_args).
+Mantemos apenas uma DENYLIST mínima contra destruição irreversível do SO
+(dd/mkfs/shutdown/...) e uma guarda contra 'rm -rf' em caminho de sistema.
+
+A checagem olha o BINÁRIO EFETIVO de cada segmento do comando (pulando 'sudo'
+e flags), não apenas o primeiro token — para que 'sudo dd ...' ou 'a | dd ...'
+também sejam bloqueados.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from src.tools.registry import Tool, ToolRegistry
+
+MAX_OUTPUT = 8000
+
+# Destruição irreversível do sistema operacional (defesa em profundidade).
+DENYLIST = {
+    "dd", "mkfs", "mkfs.ext4", "mkfs.btrfs", "mkfs.xfs", "mkfs.vfat",
+    "shutdown", "reboot", "poweroff", "halt",
+}
+
+# 'rm -rf' (ou variantes) em caminho de sistema/raiz.
+_RM_FLAG_RE = re.compile(r"(-[a-zA-Z]*r[a-zA-Z]*f\b|--recursive)")
+_RM_DANGER_PATH_RE = re.compile(
+    r"(?:^|\s)(?:~|/(?:home|root|etc|var|usr|boot|bin|sbin|lib|opt|dev|proc|sys|mnt|media)(?:/|$|\s)|/(?:\s|$))"
+)
+
+_SUDO_PASS_FILE = Path.home() / ".redteam" / "sudo_pass"
+_ASKPASS_FILE = Path.home() / ".redteam" / "askpass.sh"
+
+
+def _read_sudo_pass() -> str | None:
+    try:
+        return _SUDO_PASS_FILE.read_text().strip()
+    except OSError:
+        return None
+
+
+def _write_askpass(pw: str) -> None:
+    _ASKPASS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    esc = pw.replace("'", "'\\''")
+    _ASKPASS_FILE.write_text("#!/bin/sh\necho '" + esc + "'\n")
+    _ASKPASS_FILE.chmod(0o700)
+
+
+def _first_binary(segment: str) -> str:
+    """Binário do comando de um segmento (pulando 'sudo' e suas flags)."""
+    toks = segment.split()
+    i = 0
+    while i < len(toks):
+        base = toks[i].rsplit("/", 1)[-1]
+        if base == "sudo":
+            i += 1
+            while i < len(toks) and toks[i].startswith("-"):
+                i += 1
+            continue
+        return base
+    return ""
+
+
+def _block_reason(command: str) -> str | None:
+    """Razão do bloqueio, ou None se o comando é permitido."""
+    for seg in re.split(r"[;|]", command):
+        base = _first_binary(seg)
+        if base in DENYLIST:
+            return f"comando '{base}' bloqueado (destruição irreversível do sistema)"
+        if base == "rm" and _RM_FLAG_RE.search(seg) and _RM_DANGER_PATH_RE.search(seg):
+            return "'rm -rf' em caminho de sistema/raiz bloqueado"
+    return None
+
+
+def run_command_tool(args: dict[str, Any]) -> str:
+    command = str(args.get("command", "")).strip()
+    if not command:
+        return "ERRO: comando vazio."
+
+    reason = _block_reason(command)
+    if reason:
+        return "ERRO: " + reason
+
+    # sudo: injeta a senha via SUDO_ASKPASS (funciona até no meio de pipes).
+    env = None
+    cmd = command
+    if re.search(r"\bsudo\b", command):
+        pw = _read_sudo_pass()
+        if not pw:
+            return "ERRO: senha sudo não encontrada em ~/.redteam/sudo_pass."
+        _write_askpass(pw)
+        env = {**os.environ, "SUDO_ASKPASS": str(_ASKPASS_FILE)}
+        cmd = re.sub(r"\bsudo\b", "sudo -A", command)
+    try:
+        proc = subprocess.run(
+            cmd, shell=True, env=env, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=180,
+        )
+    except subprocess.TimeoutExpired:
+        return "ERRO: timeout (180s) executando o comando."
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if len(out) > MAX_OUTPUT:
+        out = out[:MAX_OUTPUT] + f"\n...[truncado, {len(out) - MAX_OUTPUT} chars restantes]"
+    return out.strip() or "(sem saída)"
+
+
+def build_system_tools(registry: ToolRegistry) -> None:
+    registry.register(
+        Tool(
+            name="run_command",
+            description=(
+                "Shell LIVRE do Kali (controle total): executa QUALQUER comando/"
+                "binário com pipes, redirecionamentos e encadeamento (shell=True), "
+                "INCLUSIVE com sudo (a senha é injetada automaticamente — use 'sudo "
+                "<comando>' quando precisar de root). Use para operar o toolkit Kali "
+                "completo, comandos simples de terminal E criar/editar arquivos e "
+                "scripts (heredoc 'cat > arq <<EOF', printf, tee ou 'python3 -c'). "
+                "Todo host/IP no comando é validado contra o escopo autorizado pelo "
+                "gate — fora dele é bloqueado. Evite comandos INTERATIVOS (vi, vim, "
+                "nano, less, ssh interativo, 'sudo su') — eles travam até o timeout. "
+                "Bloqueados apenas: comandos que destroem o SO de forma irreversível "
+                "(dd, mkfs, shutdown/reboot...) e 'rm -rf' em caminho de sistema."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "Comando shell a executar (pode usar sudo, pipes e redirecionamentos).",
+                    },
+                },
+                "required": ["command"],
+            },
+            func=run_command_tool,
+            target_arg=None,
+            host_scan_args=["command"],
+        )
+    )

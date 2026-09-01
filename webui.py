@@ -31,6 +31,7 @@ from src.findings import get_store
 from src.mission_log import MissionLogger
 from src.targets import build_targets_tools
 from src.tools.network import build_network_tools
+from src.tools.batch import build_batch_tools
 from src.tools.registry import ToolRegistry
 from src.tools.system import build_system_tools
 from src.tools.cve import build_cve_tools
@@ -125,6 +126,7 @@ class AgentDriver:
         build_msf_tools(registry)
         build_inventory_tools(registry)
         build_model_tools(registry)
+        build_batch_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 

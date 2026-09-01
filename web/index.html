@@ -181,6 +181,7 @@ button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
     <select id="model-select" class="tag" title="escolher modelo"></select>
     <span id="think-tag" class="tag" title="clique para alternar o modo pensamento" style="cursor:pointer">PENSAMENTO: ON</span>
     <span id="state-tag" class="tag">IDLE</span>
+    <button id="missions-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--dim)">MISSÕES</button>
     <button id="provision-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--amber)">PROVISIONAR POD</button>
   </div>
 </header>
@@ -339,7 +340,8 @@ function renderControls(){
     inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const v=inp.value.trim();if(!v)return;addUserMsg(v);post('/api/continue',{message:v});inp.value='';}};
     const b=document.createElement('button');b.textContent='ENVIAR';b.onclick=()=>{const v=inp.value.trim();if(!v)return;addUserMsg(v);post('/api/continue',{message:v});inp.value='';};
     const nb=document.createElement('button');nb.className='ghost';nb.textContent='NOVO OBJETIVO';nb.onclick=()=>post('/api/new',{});
-    controls.appendChild(inp);controls.appendChild(b);controls.appendChild(nb);
+    const exp=document.createElement('button');exp.className='ghost';exp.textContent='⬇ EXPORTAR';exp.onclick=()=>{window.location.href='/api/report';};
+    controls.appendChild(inp);controls.appendChild(b);controls.appendChild(nb);controls.appendChild(exp);
   }
 }
 
@@ -382,7 +384,11 @@ function connect(){
         break;
       case 'final':
         thinkIndicator.classList.add('hidden');curBubble=null;
-        addBubble('agent','answer',e.text||'(sem resposta)','RESPOSTA');
+        let meta='';
+        if(e.steps!==undefined)meta+=' · '+e.steps+' passos';
+        if(e.tokens!==undefined)meta+=' · ~'+e.tokens+' tokens';
+        if(e.elapsed!==undefined)meta+=' · '+e.elapsed+'s';
+        addBubble('agent','answer',(e.text||'(sem resposta)')+meta,'RESPOSTA');
         break;
       case 'report':
         if(e.text&&e.text.trim()&&e.text.indexOf('nenhum achado')<0)addBubble('agent','report',e.text,'RELATÓRIO');
@@ -433,6 +439,16 @@ provBtn.onclick=()=>{
   if(!u)return;
   addBubble('agent','step','Provisionando pod via '+u+'...','AGENTE');
   post('/api/provision',{ssh_user:u});
+};
+const missionsBtn=document.getElementById('missions-btn');
+missionsBtn.onclick=async()=>{
+  addBubble('agent','step','carregando histórico de missões...','AGENTE');
+  try{
+    const r=await fetch('/api/missions');const list=await r.json();
+    if(!list||!list.length){addBubble('agent','result','(nenhuma missão registrada)','MISSÕES');return;}
+    const txt=list.map(m=>`• [${m.status||'?'}] ${(m.objective||'').slice(0,60)} — ${m.total_steps} passos\n  ${m.started_at||''}`).join('\n');
+    addBubble('agent','report',txt,'MISSÕES ('+list.length+')');
+  }catch(e){addBubble('agent','error','erro ao carregar missões');}
 };
 setState('IDLE');
 addBubble('agent','echo','Sistemas online. Descreva o objetivo da missão para começar.','AGENTE');

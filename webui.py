@@ -13,6 +13,7 @@ Uso:
 from __future__ import annotations
 
 import json
+import datetime
 import os
 import queue
 import subprocess
@@ -85,11 +86,14 @@ class EventBus:
 class StreamingLLM:
     """Wraps LLMClient para SEMPRE streamar os deltas via on_delta."""
 
-    def __init__(self, llm: LLMClient, on_delta) -> None:
+    def __init__(self, llm: LLMClient, on_delta, on_tokens=None) -> None:
         self._llm = llm
         self._on_delta = on_delta
+        self._on_tokens = on_tokens
 
     def chat_completion(self, messages, tools=None, **kw):
+        if self._on_tokens is not None:
+            self._on_tokens(max(1, len(json.dumps(messages, ensure_ascii=False)) // 3))
         return self._llm.chat_completion(
             messages, tools=tools, on_delta=self._on_delta, **kw
         )
@@ -107,6 +111,8 @@ class AgentDriver:
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._resumable = False
+        self._tokens_used = 0
+        self._started_at = 0.0
 
         remote_url = cfg["server"].get("remote_url", "").strip()
         api_key = cfg["server"].get("api_key", "").strip() or None
@@ -119,7 +125,7 @@ class AgentDriver:
         self.pod = cfg.get("pod") or {}
 
         base_llm = LLMClient(base_url=base_url, api_key=api_key)
-        self.llm = StreamingLLM(base_llm, self._on_delta)
+        self.llm = StreamingLLM(base_llm, self._on_delta, self._on_tokens)
 
         registry = ToolRegistry(self.gate)
         build_network_tools(registry)
@@ -176,6 +182,9 @@ class AgentDriver:
     # ------------------------------------------------------------------
     def _on_delta(self, kind: str, text: str) -> None:
         self.bus.publish({"type": "thought", "kind": kind, "text": text})
+
+    def _on_tokens(self, n: int) -> None:
+        self._tokens_used += n
 
     def _on_progress(self, event: str, detail: str) -> None:
         if event == "thinking":
@@ -310,6 +319,8 @@ class AgentDriver:
             return {"state": "RUNNING"}
 
     def _run(self, objective: str, resume: bool = False) -> None:
+        self._tokens_used = 0
+        self._started_at = time.time()
         try:
             result = self.orch.run(objective, self.gate, resume=resume)
         except GateError as e:
@@ -343,6 +354,8 @@ class AgentDriver:
                 "type": "final",
                 "text": result.get("final", ""),
                 "steps": result.get("steps", 0),
+                "tokens": self._tokens_used,
+                "elapsed": round(time.time() - self._started_at, 1),
             }
         )
         self.bus.publish({"type": "report", "text": get_store().report()})
@@ -483,8 +496,65 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"models": d.models, "current": d.current_model})
         elif self.path == "/api/events":
             self._sse()
+        elif self.path == "/api/report":
+            self._report_download()
+        elif self.path == "/api/missions":
+            self._json(self._missions_list())
+        elif self.path.startswith("/api/missions/"):
+            self._mission_detail(self.path[len("/api/missions/"):])
         else:
             self.send_error(404)
+
+    def _report_download(self) -> None:
+        """Baixa o relatório da missão como markdown (attachment)."""
+        driver = self._driver()
+        store = get_store()
+        md = "# Relatório de Red Team\n\n"
+        md += f"- Objetivo: {driver.gate.objective or '-'}\n"
+        md += f"- Gerado: {datetime.datetime.now(datetime.UTC).isoformat()}\n"
+        md += f"- Estado: {driver.gate.state.value}\n\n"
+        md += store.report() + "\n"
+        body = md.encode("utf-8")
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="relatorio_{ts}.md"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _missions_list(self) -> list[dict]:
+        logdir = ROOT / "logs" / "missions"
+        if not logdir.is_dir():
+            return []
+        out: list[dict] = []
+        for p in sorted(logdir.glob("*.json"), reverse=True)[:50]:
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            out.append({
+                "file": p.name,
+                "objective": d.get("objective", ""),
+                "model": d.get("model", ""),
+                "status": d.get("status", ""),
+                "total_steps": d.get("total_steps", 0),
+                "started_at": d.get("started_at", ""),
+            })
+        return out
+
+    def _mission_detail(self, filename: str) -> None:
+        filename = os.path.basename(filename)  # previne path traversal
+        p = ROOT / "logs" / "missions" / filename
+        if not p.is_file():
+            self.send_error(404)
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.send_error(404)
+            return
+        self._json(data)
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", 0) or 0)

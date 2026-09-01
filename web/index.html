@@ -267,6 +267,7 @@ const thinkTag=document.getElementById('think-tag');
 
 let curState='IDLE';
 let curBubble=null;   // bubble de reasoning sendo streamed
+let resumable=false;  // missão incompleta (max_steps) pode ser retomada
 
 const STATE_LABEL={IDLE:'AGUARDANDO COMANDO',OBJECTIVE_CONFIRMING:'CONFIRME O OBJETIVO',RUNNING:'EXECUTANDO...',DONE:'MISSÃO CONCLUÍDA',STOPPED:'PARADO'};
 
@@ -328,6 +329,10 @@ function renderControls(){
     const e=document.createElement('div');e.className='echo';e.textContent='Missão em andamento. Acompanhe a conversa.';
     const stop=document.createElement('button');stop.className='ghost';stop.textContent='⏹ PARAR MISSÃO';stop.onclick=()=>post('/api/stop',{});
     controls.appendChild(e);controls.appendChild(stop);
+    if(resumable){
+      const res=document.createElement('button');res.textContent='↻ RETOMAR';res.onclick=()=>post('/api/resume',{});
+      controls.appendChild(res);
+    }
   }else{ // DONE / STOPPED
     const inp=document.createElement('input');inp.id='followup';
     inp.placeholder='Pergunte sobre o resultado (ex.: qual porta parece mais arriscada?)';
@@ -355,6 +360,7 @@ function connect(){
     let e;try{e=JSON.parse(ev.data)}catch(_){return}
     switch(e.type){
       case 'state':
+        resumable=!!e.resumable;
         setState(e.state);
         if(e.state==='OBJECTIVE_CONFIRMING'&&e.objective)addBubble('agent','echo','Objetivo entendido: '+e.objective+'\nConfirme se está correto.','AGENTE');
         break;
@@ -384,6 +390,10 @@ function connect(){
       case 'stopped':
         thinkIndicator.classList.add('hidden');curBubble=null;
         addBubble('agent','error','■ Missão interrompida pelo operador.','INTERROMPIDA');
+        break;
+      case 'max_steps':
+        thinkIndicator.classList.add('hidden');curBubble=null;
+        addBubble('agent','error','Limite de passos atingido (missão incompleta). Clique RETOMAR para continuar.','INCOMPLETA');
         break;
       case 'error':
         thinkIndicator.classList.add('hidden');curBubble=null;

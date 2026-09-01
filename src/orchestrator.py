@@ -56,6 +56,15 @@ class Orchestrator:
         if self.progress:
             self.progress(event, detail)
 
+    def checkpoint(self) -> dict[str, Any]:
+        """Estado serializável da conversa (histórico + resumo) para retomada."""
+        return {"history": self.history, "summary": self._summary}
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Restaura o estado de um checkpoint (histórico + resumo)."""
+        self.history = list(state.get("history") or [])
+        self._summary = str(state.get("summary") or "")
+
     def _estimate_obj_tokens(self, obj: Any) -> int:
         """Estimativa conservadora de tokens (json // 3 chars/token).
 

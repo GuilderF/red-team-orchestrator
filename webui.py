@@ -28,6 +28,7 @@ from src.llm import LLMClient, LLMError
 from src.orchestrator import Orchestrator
 from src.roe import ROE_SYSTEM_PROMPT
 from src.findings import get_store
+from src.checkpoint import clear_checkpoint, load_checkpoint, save_checkpoint
 from src.mission_log import MissionLogger
 from src.targets import build_targets_tools
 from src.tools.network import build_network_tools
@@ -102,6 +103,7 @@ class AgentDriver:
         self._thinking_mode = True  # modo pensamento: mostra o raciocínio do Qwen3
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
+        self._resumable = False
 
         remote_url = cfg["server"].get("remote_url", "").strip()
         api_key = cfg["server"].get("api_key", "").strip() or None
@@ -186,6 +188,7 @@ class AgentDriver:
                 "state": self.gate.state.value,
                 "objective": self.gate.objective,
                 "scope": self.gate.scope,
+                "resumable": self._resumable,
             }
         )
 
@@ -258,6 +261,47 @@ class AgentDriver:
             self._publish_state()
             return {"state": self.gate.state.value}
 
+    def _resume_prompt(self) -> str:
+        store = get_store()
+        pending = store.pending_targets()
+        parts = ["Retome a missão anterior, que atingiu o limite de passos antes de concluir."]
+        if pending:
+            parts.append("Alvos ainda pendentes de análise: " + ", ".join(pending) + ".")
+        parts.append(
+            "Consulte os achados já registrados com report_findings/list_findings, "
+            "continue de onde parou e, ao concluir, responda DONE."
+        )
+        return " ".join(parts)
+
+    def resume_mission(self) -> dict:
+        """Retoma uma missão interrompida por max_steps (checkpoint em memória/disco)."""
+        with self._lock:
+            if not self._resumable:
+                # Processo reiniciado? Restaura do checkpoint em disco.
+                state = load_checkpoint()
+                if not state:
+                    return {"error": "não há missão interrompida para retomar"}
+                self.orch.restore(state)
+                objective = str(state.get("objective") or "retomada de missão")
+                # Re-arma o gate (IDLE -> RUNNING) com o objetivo salvo.
+                try:
+                    if not self.gate.is_running:
+                        if self.gate.state.value == "IDLE":
+                            self.gate.declare_objective(objective)
+                            self.gate.confirm_objective()
+                        else:
+                            self.gate.resume()
+                except GateError:
+                    return {"error": f"não foi possível re-armar o gate ({self.gate.state.value})"}
+                self._resumable = True
+            self._cancel_event.clear()
+            self._publish_state()
+            prompt = self._resume_prompt()
+            threading.Thread(
+                target=self._run, args=(prompt,), kwargs={"resume": True}, daemon=True
+            ).start()
+            return {"state": "RUNNING"}
+
     def _run(self, objective: str, resume: bool = False) -> None:
         try:
             result = self.orch.run(objective, self.gate, resume=resume)
@@ -278,6 +322,15 @@ class AgentDriver:
             self.bus.publish({"type": "stopped", "text": "missão interrompida"})
             self._publish_state()
             return
+        if result.get("status") == "max_steps":
+            # Missão incompleta: persiste checkpoint e permite retomar.
+            self._resumable = True
+            save_checkpoint({"objective": objective, **self.orch.checkpoint()})
+            self.bus.publish({"type": "max_steps", "steps": result.get("steps", 0)})
+            self._publish_state()
+            return
+        clear_checkpoint()
+        self._resumable = False
         self.bus.publish(
             {
                 "type": "final",
@@ -387,6 +440,7 @@ class AgentDriver:
             "thinking": self._thinking_mode,
             "models": list(self.models.keys()),
             "current_model": self.current_model,
+            "resumable": self._resumable,
         }
 
 
@@ -460,6 +514,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(driver.new_objective())
             elif self.path == "/api/stop":
                 self._json(driver.stop())
+            elif self.path == "/api/resume":
+                self._json(driver.resume_mission())
             elif self.path == "/api/model":
                 mid = str(data.get("model", "")).strip()
                 if not mid:

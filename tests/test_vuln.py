@@ -1,12 +1,21 @@
 """Testes das tools de análise de vulnerabilidades (nuclei, searchsploit/CVE)."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from src.findings import init_store
 from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
-from src.tools.vuln import build_vuln_tools, nuclei_tool, search_cve_tool
+from src.tools.vuln import (
+    build_vuln_tools,
+    nuclei_tool,
+    parse_nuclei_jsonl,
+    record_nuclei_findings,
+    search_cve_tool,
+)
 
 
 def _fake_run(stdout="", stderr=""):
@@ -104,6 +113,66 @@ class TestVulnToolsRegistered(unittest.TestCase):
         build_vuln_tools(reg)
         self.assertIn("nuclei_scan", reg.names())
         self.assertIn("search_cve", reg.names())
+
+
+class TestNucleiParser(unittest.TestCase):
+    def test_parses_jsonl(self):
+        line = json.dumps({
+            "template-id": "CVE-2024-3400",
+            "info": {"name": "PAN RCE", "severity": "critical",
+                     "classification": {"cve-id": ["CVE-2024-3400"]}},
+            "matched-at": "https://1.2.3.4/x", "host": "1.2.3.4",
+        })
+        fs = parse_nuclei_jsonl(line)
+        self.assertIsNotNone(fs)
+        self.assertEqual(len(fs), 1)
+        f = fs[0]
+        self.assertEqual(f["severity"], "critical")
+        self.assertEqual(f["cve"], "CVE-2024-3400")
+        self.assertEqual(f["host"], "1.2.3.4")
+        self.assertEqual(f["name"], "PAN RCE")
+
+    def test_empty_returns_empty_list(self):
+        self.assertEqual(parse_nuclei_jsonl(""), [])
+
+    def test_non_json_returns_none(self):
+        self.assertIsNone(parse_nuclei_jsonl("isso não é json"))
+
+    def test_host_fallback_from_matched_at(self):
+        line = json.dumps({"template-id": "t", "info": {"name": "n", "severity": "low"},
+                           "matched-at": "https://host.com/a"})
+        fs = parse_nuclei_jsonl(line)
+        self.assertIsNotNone(fs)
+        self.assertEqual(fs[0]["host"], "host.com")
+
+
+class TestNucleiRecording(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        self.store = init_store(Path(d) / "f.db")
+        self.addCleanup(self.store.close)
+
+    def test_records_findings(self):
+        fs = [{"name": "PAN RCE", "template_id": "CVE-2024-3400", "severity": "critical",
+               "cve": "CVE-2024-3400", "host": "1.2.3.4", "matched_at": "https://1.2.3.4/x"}]
+        n = record_nuclei_findings(fs)
+        self.assertEqual(n, 1)
+        self.assertEqual(self.store.count(), 1)
+        f = self.store.list_findings()[0]
+        self.assertEqual(f["severity"], "critical")
+        self.assertEqual(f["cve"], "CVE-2024-3400")
+        self.assertEqual(f["host"], "1.2.3.4")
+        self.assertEqual(f["source"], "nuclei")
+
+    def test_nuclei_tool_records_to_store(self):
+        line = json.dumps({"template-id": "t", "info": {"name": "achado", "severity": "high",
+                          "classification": {"cve-id": ["CVE-2024-1"]}},
+                          "matched-at": "http://h/", "host": "h"})
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run(line)):
+            out = nuclei_tool({"target": "h"})
+        self.assertIn("1 achado", out)
+        self.assertIn("HIGH", out)
+        self.assertEqual(self.store.count(), 1)
 
 
 if __name__ == "__main__":

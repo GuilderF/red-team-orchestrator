@@ -35,6 +35,11 @@ CREATE INDEX IF NOT EXISTS idx_findings_host ON findings(host);
 CREATE TABLE IF NOT EXISTS targets (
     host TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS plan (
+    step TEXT PRIMARY KEY,
+    done INTEGER DEFAULT 0,
+    pos INTEGER
+);
 """
 
 _SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -244,9 +249,36 @@ class FindingsStore:
         ).fetchall()
         return [r[0] for r in rows]
 
+    # ------------------------------------------------------------------
+    # Plano da missão (checklist plan-first)
+    # ------------------------------------------------------------------
+    def set_plan(self, steps: list[str]) -> None:
+        self._conn.execute("DELETE FROM plan")
+        for i, s in enumerate(steps):
+            s = str(s).strip()
+            if s:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO plan (step, done, pos) VALUES (?, 0, ?)", (s, i)
+                )
+        self._conn.commit()
+
+    def get_plan(self) -> list[dict]:
+        rows = self._conn.execute("SELECT step, done FROM plan ORDER BY pos").fetchall()
+        return [{"step": r[0], "done": bool(r[1])} for r in rows]
+
+    def mark_step_done(self, step: str) -> int:
+        cur = self._conn.execute("UPDATE plan SET done = 1 WHERE step = ?", (step,))
+        self._conn.commit()
+        return cur.rowcount
+
+    def clear_plan(self) -> None:
+        self._conn.execute("DELETE FROM plan")
+        self._conn.commit()
+
     def clear(self) -> None:
         self._conn.execute("DELETE FROM findings")
         self._conn.execute("DELETE FROM targets")
+        self._conn.execute("DELETE FROM plan")
         self._conn.commit()
 
     def close(self) -> None:

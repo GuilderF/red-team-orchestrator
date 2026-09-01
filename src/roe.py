@@ -86,6 +86,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;
     'refuted' devem ser REMOVIDOS do relatório final — nunca reporte falso-positivo.
+17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
+    um checklist com set_plan (passos claros). Marque cada passo concluído com
+    complete_step e consulte plan_status para não repetir nem pular etapa.
 
 EXEMPLOS DE COMPORTAMENTO (siga este padrão):
   [ok]  objetivo pede portas -> use nmap_syn_scan(target, service_detection=true)

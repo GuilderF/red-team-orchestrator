@@ -33,6 +33,7 @@ from src.tools.models import build_model_tools
 from src.tools.msf import build_msf_tools
 from src.tools.vuln import build_vuln_tools
 from src.tools.evidence import build_evidence_tools
+from src.tools.plan import build_plan_tools
 from src.worker import Worker, build_worker_tools
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -114,6 +115,7 @@ def main() -> int:
     build_model_tools(registry)
     build_batch_tools(registry)
     build_evidence_tools(registry)
+    build_plan_tools(registry)
     worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
     build_worker_tools(registry, worker)
     mission_logger = MissionLogger(

@@ -228,6 +228,52 @@ class TestReActLoop(unittest.TestCase):
         self.assertEqual(result["status"], "stopped")
         self.assertLess(result["steps"], 50)
 
+    def test_trimming_folds_discarded_context_into_summary(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="big", description="s", parameters={}, func=lambda a: "x" * 20000)
+        )
+        llm = ScriptedLLM(
+            [
+                {"content": "", "tool_calls": [_tool_call(1, "big", '{}')]},
+                {"content": "", "tool_calls": [_tool_call(2, "big", '{}')]},
+                {"content": "DONE", "tool_calls": []},
+            ]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=5, max_context_tokens=1000)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        # O resumo foi injetado com o contexto dos passos descartados.
+        self.assertTrue(
+            any(
+                m.get("role") == "user"
+                and (m.get("content") or "").startswith("[resumo da missão")
+                for m in orch.history
+            )
+        )
+        self.assertIn("big", orch._summary)
+
+    def test_trimming_leaves_no_orphan_tool_message(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(
+            Tool(name="big", description="s", parameters={}, func=lambda a: "x" * 5000)
+        )
+        llm = ScriptedLLM(
+            [
+                {"content": "", "tool_calls": [_tool_call(i, "big", '{}')]}
+                for i in range(8)
+            ]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=8, max_context_tokens=800)
+        orch.run("objetivo", gate)
+        # Estrutura válida: nenhuma mensagem 'tool' órfã (sem assistant tool_calls antes).
+        for i, m in enumerate(orch.history):
+            if m.get("role") == "tool":
+                self.assertGreater(i, 0)
+                self.assertIn("tool_calls", orch.history[i - 1])
+
 
 if __name__ == "__main__":
     unittest.main()

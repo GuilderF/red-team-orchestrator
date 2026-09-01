@@ -20,6 +20,9 @@ ProgressFn = Callable[[str, str], None]
 
 
 class Orchestrator:
+    _SUMMARY_HEADER = "[resumo da missão até agora]"
+    _SUMMARY_MAX = 2400
+
     def __init__(
         self,
         llm: LLM,
@@ -47,6 +50,7 @@ class Orchestrator:
         self.cancel_event = cancel_event
         self._tools_tokens = 0
         self.history: list[dict[str, Any]] = []
+        self._summary = ""
 
     def _emit(self, event: str, detail: str = "") -> None:
         if self.progress:
@@ -71,22 +75,97 @@ class Orchestrator:
         return self._estimate_obj_tokens(self.history)
 
     def _trim_history(self) -> None:
-        """Janela deslizante: por nº de mensagens e por orçamento de tokens.
+        """Janela deslizante + sumarização do contexto descartado.
 
         Preserva o system prompt (índice 0) e o objetivo do usuário (índice 1);
-        remove as mensagens mais antigas do "meio" até caber no contexto. O
-        orçamento desconta o schema de tools e a reserva de saída, para que o
-        prompt REAL (histórico + tools + max_tokens) caiba em n_ctx do server.
+        em vez de DESCARTA puro, dobra os turnos mais antigos (assistant +
+        tool_results) num RESUMO compacto e o injeta na posição 2. Assim o modelo
+        não perde o que já foi feito quando o contexto aperta — só perde a
+        verbosidade. O orçamento desconta o schema de tools, a reserva de saída
+        E o resumo, para que o prompt real caiba em n_ctx do server.
         """
         if self.max_history_messages is not None:
             limit = self.max_history_messages
             if len(self.history) > limit and self.history and self.history[0]["role"] == "system":
-                self.history = [self.history[0]] + self.history[-(limit - 1):]
+                # Reserva 1 slot para o resumo que será (re)injetado no fim deste
+                # método, para que o histórico enviado ao LLM nunca exceda `limit`.
+                target = limit - 1
+                while len(self.history) > target:
+                    if not self._drop_oldest_turn():
+                        break
         budget = self._history_budget()
-        if budget is None:
+        if budget is not None:
+            while len(self.history) > 2 and (self._estimate_tokens() + self._summary_tokens()) > budget:
+                if not self._drop_oldest_turn():
+                    break
+        self._inject_summary()
+
+    # ------------------------------------------------------------------
+    # Sumarização (preserva o contexto descartado em vez de apagar)
+    # ------------------------------------------------------------------
+    def _is_summary_msg(self, m: dict[str, Any]) -> bool:
+        c = m.get("content")
+        return isinstance(c, str) and c.startswith(self._SUMMARY_HEADER)
+
+    def _summary_tokens(self) -> int:
+        return max(1, len(self._summary) // 3)
+
+    def _digest_msg(self, m: dict[str, Any]) -> str:
+        role = m.get("role")
+        if role == "assistant":
+            tcs = m.get("tool_calls") or []
+            if tcs:
+                names = [tc.get("function", {}).get("name", "?") for tc in tcs]
+                return "chamou tool: " + ", ".join(names)
+            c = (m.get("content") or "").strip()
+            return c[:140] if c else ""
+        if role == "tool":
+            name = m.get("name", "tool")
+            c = (m.get("content") or "").strip()
+            return f"resultado de {name}: {c[:160]}"
+        if role == "user":
+            c = (m.get("content") or "").strip()
+            return c[:140] if c else ""
+        return ""
+
+    def _fold(self, m: dict[str, Any]) -> None:
+        if self._is_summary_msg(m):
             return
-        while len(self.history) > 2 and self._estimate_tokens() > budget:
-            self.history.pop(2)
+        d = self._digest_msg(m)
+        if d:
+            self._summary += "  - " + d + "\n"
+            if len(self._summary) > self._SUMMARY_MAX:
+                self._summary = self._summary[-self._SUMMARY_MAX:]
+
+    def _inject_summary(self) -> None:
+        if not self._summary.strip():
+            return
+        sm = {"role": "user", "content": self._SUMMARY_HEADER + "\n" + self._summary.rstrip()}
+        for i in range(2, len(self.history)):
+            if self._is_summary_msg(self.history[i]):
+                self.history[i] = sm
+                return
+        self.history.insert(2, sm)
+
+    def _drop_oldest_turn(self) -> bool:
+        """Remove o turno mais antigo (a partir do índice 2), dobrando-o no resumo.
+
+        Um "turno" = mensagem assistant (+ tool_calls) seguida das mensagens tool
+        correspondentes. Remove o bloco inteiro para nunca deixar uma mensagem
+        'tool' órfã (sem a assistant tool_calls que a precedeu). Devolve False se
+        não havia mais nada para remover.
+        """
+        if len(self.history) <= 2:
+            return False
+        if self._is_summary_msg(self.history[2]):
+            del self.history[2]
+            return True
+        self._fold(self.history[2])
+        del self.history[2]
+        while len(self.history) > 2 and self.history[2].get("role") == "tool":
+            self._fold(self.history[2])
+            del self.history[2]
+        return True
 
     def _history_budget(self) -> int | None:
         """Orçamento de tokens para o histórico, descontando tools + saída."""

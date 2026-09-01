@@ -1,5 +1,6 @@
 """Testes do loop ReAct com um LLM mockado (sem depender do llama-server)."""
 
+import threading
 import unittest
 
 from src.gate import AuthorizationGate
@@ -197,6 +198,35 @@ class TestReActLoop(unittest.TestCase):
         orch = Orchestrator(FailingLLM(), registry, "sys", max_steps=10)
         with self.assertRaises(LLMError):
             orch.run("objetivo", gate)
+
+    def test_cancel_event_preset_means_no_steps(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        cancel = threading.Event()
+        cancel.set()
+        llm = ScriptedLLM([{"content": "DONE", "tool_calls": []}])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10, cancel_event=cancel)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(result["steps"], 0)
+
+    def test_cancel_event_stops_between_steps(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        cancel = threading.Event()
+
+        def tool(a):
+            cancel.set()  # pede cancelamento DURANTE a execução da tool
+            return "ok"
+
+        registry.register(Tool(name="nmap_scan", description="s", parameters={}, func=tool))
+        llm = ScriptedLLM(
+            [{"content": "", "tool_calls": [_tool_call(i, "nmap_scan", '{}')]} for i in range(50)]
+        )
+        orch = Orchestrator(llm, registry, "sys", max_steps=50, cancel_event=cancel)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["status"], "stopped")
+        self.assertLess(result["steps"], 50)
 
 
 if __name__ == "__main__":

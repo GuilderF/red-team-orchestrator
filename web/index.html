@@ -326,7 +326,8 @@ function renderControls(){
     controls.appendChild(inp);controls.appendChild(ok);controls.appendChild(no);
   }else if(curState==='RUNNING'){
     const e=document.createElement('div');e.className='echo';e.textContent='Missão em andamento. Acompanhe a conversa.';
-    controls.appendChild(e);
+    const stop=document.createElement('button');stop.className='ghost';stop.textContent='⏹ PARAR MISSÃO';stop.onclick=()=>post('/api/stop',{});
+    controls.appendChild(e);controls.appendChild(stop);
   }else{ // DONE / STOPPED
     const inp=document.createElement('input');inp.id='followup';
     inp.placeholder='Pergunte sobre o resultado (ex.: qual porta parece mais arriscada?)';
@@ -379,6 +380,10 @@ function connect(){
         break;
       case 'report':
         if(e.text&&e.text.trim()&&e.text.indexOf('nenhum achado')<0)addBubble('agent','report',e.text,'RELATÓRIO');
+        break;
+      case 'stopped':
+        thinkIndicator.classList.add('hidden');curBubble=null;
+        addBubble('agent','error','■ Missão interrompida pelo operador.','INTERROMPIDA');
         break;
       case 'error':
         thinkIndicator.classList.add('hidden');curBubble=null;

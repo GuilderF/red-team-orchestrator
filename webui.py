@@ -100,6 +100,7 @@ class AgentDriver:
         self.gate = AuthorizationGate()
         self._thinking_mode = True  # modo pensamento: mostra o raciocínio do Qwen3
         self._lock = threading.Lock()
+        self._cancel_event = threading.Event()
 
         remote_url = cfg["server"].get("remote_url", "").strip()
         api_key = cfg["server"].get("api_key", "").strip() or None
@@ -148,6 +149,7 @@ class AgentDriver:
             context_size=cfg["server"].get("context_size", 16384),
             max_tokens=cfg["orchestrator"].get("max_tokens", 2048),
             progress=self._on_progress,
+            cancel_event=self._cancel_event,
         )
 
     def _system_prompt(self) -> str:
@@ -199,6 +201,7 @@ class AgentDriver:
             self.gate.confirm_objective()  # -> RUNNING (escopo removido)
             objective = self.gate.objective
             get_store().clear()
+            self._cancel_event.clear()
             self._publish_state()
             threading.Thread(target=self._run, args=(objective,), daemon=True).start()
             return {"state": "RUNNING"}
@@ -219,11 +222,29 @@ class AgentDriver:
                 self.gate.resume()
             except GateError:
                 return {"error": "não há missão concluída para continuar"}
+            self._cancel_event.clear()
             self._publish_state()
             threading.Thread(
                 target=self._run, args=(message,), kwargs={"resume": True}, daemon=True
             ).start()
             return {"state": "RUNNING"}
+
+    def stop(self) -> dict:
+        """Interrompe a missão em andamento (RUNNING -> STOPPED) no próximo passo.
+
+        Sinaliza o cancel_event (o loop ReAct para no limite de passo) e já move
+        o gate para STOPPED para a UI refletir imediatamente. Uma tool que já
+        esteja executando (ex.: nmap longo) termina antes; o loop não executa o
+        próximo passo.
+        """
+        with self._lock:
+            self._cancel_event.set()
+            try:
+                self.gate.stop()
+            except GateError:
+                pass
+            self._publish_state()
+            return {"state": self.gate.state.value}
 
     def new_objective(self) -> dict:
         """Volta a IDLE para um novo objetivo (zera escopo)."""
@@ -239,6 +260,10 @@ class AgentDriver:
         try:
             result = self.orch.run(objective, self.gate, resume=resume)
         except GateError as e:
+            if self._cancel_event.is_set():
+                self.bus.publish({"type": "stopped", "text": "missão interrompida"})
+                self._publish_state()
+                return
             self.bus.publish({"type": "error", "text": f"BLOQUEADO (gate): {e}"})
             return
         except LLMError as e:
@@ -246,6 +271,10 @@ class AgentDriver:
             return
         except Exception as e:  # noqa: BLE001
             self.bus.publish({"type": "error", "text": f"Erro: {e}"})
+            return
+        if result.get("status") == "stopped":
+            self.bus.publish({"type": "stopped", "text": "missão interrompida"})
+            self._publish_state()
             return
         self.bus.publish(
             {
@@ -427,6 +456,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(driver.continue_conversation(msg))
             elif self.path == "/api/new":
                 self._json(driver.new_objective())
+            elif self.path == "/api/stop":
+                self._json(driver.stop())
             elif self.path == "/api/model":
                 mid = str(data.get("model", "")).strip()
                 if not mid:

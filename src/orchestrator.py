@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any, Callable, Protocol
 
 from src.gate import AuthorizationGate, GateError
@@ -31,6 +32,7 @@ class Orchestrator:
         context_size: int | None = None,
         max_tokens: int = 2048,
         logger: Any = None,
+        cancel_event: threading.Event | None = None,
     ):
         self.llm = llm
         self.registry = registry
@@ -42,6 +44,7 @@ class Orchestrator:
         self.context_size = context_size
         self.max_tokens = max_tokens
         self.logger = logger
+        self.cancel_event = cancel_event
         self._tools_tokens = 0
         self.history: list[dict[str, Any]] = []
 
@@ -147,11 +150,21 @@ class Orchestrator:
 
         try:
             while steps < self.max_steps:
+                if self.cancel_event is not None and self.cancel_event.is_set():
+                    status = "stopped"
+                    self._emit("stopped", "")
+                    break
                 steps += 1
                 self._trim_history()
                 self._emit("thinking", f"{steps}/{self.max_steps}")
                 tools = self.registry.to_openai_schema()
                 resp = self._chat(tools)
+                if self.cancel_event is not None and self.cancel_event.is_set():
+                    # Cancelado enquanto o modelo pensava: NÃO executa as tools
+                    # que ele acabou de pedir.
+                    status = "stopped"
+                    self._emit("stopped", "")
+                    break
                 content = (resp.get("content") or "").strip()
                 reasoning = resp.get("reasoning_content") or ""
                 tool_calls = resp.get("tool_calls") or []
@@ -200,7 +213,7 @@ class Orchestrator:
                     self.logger.step(steps, reasoning, step_calls, step_results)
             else:
                 status = "max_steps"
-            return {"final": final, "steps": steps, "history": self.history}
+            return {"final": final, "steps": steps, "history": self.history, "status": status}
         except GateError as e:
             status = "gate_blocked"
             if self.logger is not None:

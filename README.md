@@ -1,65 +1,58 @@
-# Agente Orquestrador Autônomo de Red Team (com gate de autorização)
+# Agente Orquestrador Autônomo de Red Team (Ultron)
 
-Orquestrador baseado em loop ReAct, alimentado por um LLM local
-(Qwen2.5-7B-Instruct, GGUF Q4_K_M) rodando via llama.cpp na GPU (Vulkan),
-com um **gate de autorização humano obrigatório**: nenhuma ferramenta executa
-antes de objetivo confirmado + autorização confirmada (imposto no código).
+Orquestrador baseado em loop ReAct, alimentado por um LLM local rodando num pod
+RunPod (Qwen3.6-35B-A3B, GGUF Q4_K_M via llama.cpp CUDA). Interface web em tempo
+real (chat + pensamentos do modelo em streaming + stepper de estados).
 
-## Requisitos
+O gate de autorização é uma máquina de estados imposta NO CÓDIGO: nenhuma
+ferramenta executa antes de o objetivo ser declarado e confirmado (RUNNING).
 
-- Kali Linux, GPU NVIDIA (RTX 3050 6GB) com driver proprietário + Vulkan.
-- Binário `llama-server` (Vulkan) em `bin/llama-b10688/`.
-- Modelo em `models/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf` (+ shard 2).
+## Fluxo
 
-## Estrutura
+IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 
-```
-src/
-  gate.py            # máquina de estados do gate de autorização
-  llm.py             # cliente do endpoint OpenAI-compatível (stdlib)
-  orchestrator.py    # loop ReAct + janela deslizante de contexto
-  roe.py             # regras de engajamento (system prompt)
-  tools/
-    registry.py      # registro + dispatch (gate + validação de escopo de host)
-    network.py       # nmap (connect/-sS SYN via sudo), masscan (descoberta de hosts), curl, subfinder, nikto, ffuf
-    system.py        # run_command (allowlist de comandos locais, sem shell/sudo)
-  worker.py          # worker leve 1.5B (delegação de subtarefas)
-main.py              # CLI interativo
-scripts/serve.sh     # sobe o llama-server (orquestrador 7B, CUDA)
-scripts/serve_worker.sh  # sobe o worker 1.5B (CPU, porta 8081)
-tests/               # unit tests (gate, registry, orchestrator, memory)
-config.json          # configuração
-```
+- `python3 webui.py`  -> interface web em http://127.0.0.1:9000
+- `python3 main.py`  -> CLI interativo
 
-## Uso
+## Capacidades (37 tools)
 
-1. Subir o servidor de inferência:
-   `./scripts/serve.sh`
+- Recon: nmap (ping sweep/connect/SYN), masscan, local_network, subfinder, nikto, ffuf.
+- HTTP/TLS: http_probe/request/headers, tls_config, cert_check.
+- Vuln: nuclei_scan (grava achados AUTOMATICAMENTE na base), search_cve,
+  cve_lookup, lookup_exploit, draft_exploit.
+- Exploração: msf_search/msf_run/msf_resource; shell livre `run_command` (com
+  sudo) para TODO o arsenal do Kali (`list_tools` inventaria o que está instalado).
+- Achados/relatório: record_finding, report_findings, list_findings, progress —
+  relatório determinístico POR HOST com veredito VULNERÁVEL / SEM VULNERABILIDADE.
+- **Batch**: `scan_hosts` escaneia N hosts em paralelo (resumo compacto, detalhes na base).
+- **Verificação/evidência**: `verify_finding` (confirmed/refuted) e `capture_evidence`.
+- **Planejamento**: `set_plan` / `plan_status` / `complete_step` (plan-first).
+- **Memória**: `recall` consulta achados de missões anteriores (memory.db persistente).
+- Meta: `suggest_models`, `delegate_subtask` (worker 1.5B).
 
-2. Em outro terminal, rodar o agente:
-   `python3 main.py`
+## Confiabilidade
 
-3. Fluxo de autorização (obrigatório):
-   - informe o objetivo;
-   - confirme o objetivo ecoado;
-   - confirme a autorização;
-   - informe o tipo de alvo (host individual ou rede/range) e o escopo (hosts/portas).
-     Para rede/range (ex.: 192.168.1.0/24), o agente faz descoberta de hosts
-     (nmap_ping_sweep) antes de escanear cada host individualmente;
-   - só então o loop ReAct executa as ferramentas.
+- **Sumarização de contexto**: turnos descartados viram resumo (não se perdem).
+- **Checkpoint/resume**: missão que estoura max_steps pode ser retomada (botão RETOMAR).
+- **Parada**: botão PARAR interrompe o loop no próximo passo.
+- **Mission log** (JSON em `logs/missions/`): steps, raciocínio, tools, erros.
+- **Exportar relatório** (.md) e contador de tokens/tempo por missão.
 
-## Estados do gate
+## Arquivos de estado (em ~/.redteam/, nunca versionados)
 
-`IDLE -> OBJECTIVE_CONFIRMING -> RUNNING -> DONE/STOPPED`
+- `findings.db` (fonte de verdade da missão atual), `memory.db` (cross-mission),
+  `checkpoint.json`, `evidence/`, `sudo_pass`, `hf_token`, `runpod_api_key`.
 
-Qualquer `tool_call` fora de `RUNNING` levanta `GateError` em
-`ToolRegistry.dispatch()` — a barreira é de código, não só de prompt.
+## Configuração
+
+`config.json` (segredos; fora do git) — modelo ativo, URL remota do pod, worker.
+Use `config.example.json` como modelo.
 
 ## Testes
 
-`python3 -m unittest discover -s tests -v`
+`python3 -m unittest discover -s tests`  (255 verdes)
 
 ## Aviso
 
-Opere somente em alvos e escopo explicitamente autorizados. O gate limita a
-execução, mas a responsabilidade legal e ética do uso é do operador.
+Opere somente em alvos explicitamente autorizados. O gate limita a execução,
+mas a responsabilidade legal e ética do uso é do operador.

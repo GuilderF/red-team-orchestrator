@@ -51,6 +51,10 @@ def _request(url: str, payload: dict | None = None, key: str | None = None) -> b
     if key:
         headers["Authorization"] = f"Bearer {key}"
     data = json.dumps(payload).encode() if payload is not None else None
+    if data is not None:
+        # Sem este header o RunPod interpreta o corpo como form-urlencoded e
+        # responde HTTP 400 — a chave estar vazia antes mascarava o bug.
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read()

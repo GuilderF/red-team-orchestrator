@@ -89,6 +89,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
     complete_step e consulte plan_status para não repetir nem pular etapa.
+18. MEMÓRIA CROSS-MISSION: ao iniciar um engajamento, consulte a tool recall (com ou
+    sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
+    alvos — evite re-escanear do zero o que já foi mapeado.
 
 EXEMPLOS DE COMPORTAMENTO (siga este padrão):
   [ok]  objetivo pede portas -> use nmap_syn_scan(target, service_detection=true)

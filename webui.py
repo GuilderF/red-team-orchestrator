@@ -43,6 +43,7 @@ from src.tools.msf import build_msf_tools
 from src.tools.vuln import build_vuln_tools
 from src.tools.evidence import build_evidence_tools
 from src.tools.plan import build_plan_tools
+from src.memory import archive_current_findings, build_memory_tools
 from src.worker import Worker, build_worker_tools
 
 ROOT = Path(__file__).resolve().parent
@@ -133,6 +134,7 @@ class AgentDriver:
         build_batch_tools(registry)
         build_evidence_tools(registry)
         build_plan_tools(registry)
+        build_memory_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 
@@ -209,6 +211,7 @@ class AgentDriver:
         with self._lock:
             self.gate.confirm_objective()  # -> RUNNING (escopo removido)
             objective = self.gate.objective
+            archive_current_findings()  # arquiva a missão anterior na memória
             get_store().clear()
             self._cancel_event.clear()
             self._publish_state()

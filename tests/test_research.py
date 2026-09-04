@@ -18,6 +18,7 @@ from src.tools.research import (
     check_hardening_tool,
     find_dangerous_calls_tool,
     lab_status_tool,
+    search_strings_tool,
 )
 
 
@@ -108,6 +109,33 @@ class TestLabStatus(unittest.TestCase):
             with mock.patch("src.lab.find_lab", return_value=Path(d)):
                 out = lab_status_tool({})
         self.assertIn("CONECTADO", out)
+
+
+class TestSearchStrings(unittest.TestCase):
+    def test_pattern_with_pipe_does_not_execute_shell(self):
+        # Regressão: padrão com '|' era interpolado no comando r2 e o radare2
+        # interpretava '|' como execução de shell (injeção de comando).
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "alvo.bin")
+            p.write_bytes(b"\x7fELF")
+            with mock.patch("src.tools.research._run", return_value="/bin/sh\nhello\nsystem\n"):
+                out = search_strings_tool(
+                    {"path": str(p), "pattern": "/bin/|system"}, Path("/lab")
+                )
+            self.assertIn("string(s)", out)
+            self.assertIn("/bin/sh", out)
+            self.assertNotIn("command not found", out)
+            self.assertNotIn("zsh", out)
+
+    def test_invalid_regex_returns_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "alvo.bin")
+            p.write_bytes(b"\x7fELF")
+            with mock.patch("src.tools.research._run", return_value="x"):
+                out = search_strings_tool(
+                    {"path": str(p), "pattern": "(sem fechar"}, Path("/lab")
+                )
+            self.assertIn("inválido", out)
 
 
 class TestFindGhidra(unittest.TestCase):

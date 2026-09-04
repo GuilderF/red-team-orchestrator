@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -202,15 +203,23 @@ def search_strings_tool(args: dict[str, Any], lab_root: Path) -> str:
     limit = int(args.get("limit", 100))
     if not pattern:
         return "ERRO: informe um 'pattern' (regex) para filtrar as strings."
-    if shutil.which("r2"):
-        out = _r2(str(path), f"izz~{pattern}", timeout=180)
-    else:
-        out = _run(["strings", str(path)])
-        out = "\n".join(ln for ln in out.splitlines() if pattern in ln)
-    lines = [ln for ln in out.splitlines() if ln.strip()]
-    if not lines:
+    try:
+        rx = re.compile(pattern)
+    except re.error as e:
+        return f"ERRO: padrão regex inválido: {e}"
+    # Segurança: o filtro é aplicado em Python sobre a saída do `strings` — o
+    # padrão NUNCA é interpolado num comando (r2/shell), o que antes permitia
+    # injeção de comando via o pipe '|' do radare2.
+    out = _run(["strings", str(path)], timeout=120)
+    if out.startswith("ERRO"):
+        return out
+    matches = [ln for ln in out.splitlines() if rx.search(ln)]
+    if not matches:
         return f"Nenhuma string casou com '{pattern}'."
-    return f"{len(lines)} string(s) casando '{pattern}' (mostrando {min(limit, len(lines))}):\n" + "\n".join(lines[:limit])
+    return (
+        f"{len(matches)} string(s) casando '{pattern}' (mostrando {min(limit, len(matches))}):\n"
+        + "\n".join(matches[:limit])
+    )
 
 
 def r2_cmd_tool(args: dict[str, Any], lab_root: Path) -> str:

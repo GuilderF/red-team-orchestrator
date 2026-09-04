@@ -12,6 +12,7 @@ As tools SÓ são registradas quando o pendrive do lab está montado
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -33,10 +34,11 @@ DANGEROUS = [
 ]
 
 
-def _run(cmd: list[str], timeout: int = _TIMEOUT) -> str:
+def _run(cmd: list[str], timeout: int = _TIMEOUT, env: dict | None = None) -> str:
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout
+            cmd, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=timeout, env=env,
         )
     except FileNotFoundError:
         return f"ERRO: binário '{cmd[0]}' não encontrado."
@@ -231,6 +233,31 @@ def _find_ghidra(lab_root: Path) -> str | None:
     return None
 
 
+def _find_jdk() -> str | None:
+    """Devolve um JAVA_HOME suportado pelo Ghidra 12.x (JDK 21-24), ou None.
+
+    O Ghidra 12 rejeita JDK muito novo (ex.: 25). Procuramos um JDK LTS/estável
+    em /usr/lib/jvm (21 a 24) para setar JAVA_HOME no analyzeHeadless.
+    """
+    jvm = Path("/usr/lib/jvm")
+    if not jvm.is_dir():
+        return None
+    for d in sorted(jvm.iterdir()):
+        name = d.name
+        for v in ("21", "22", "23", "24"):
+            if name.startswith(f"java-{v}") and (d / "bin" / "java").exists():
+                return str(d)
+    return None
+
+
+def _ghidra_env() -> dict | None:
+    """Ambiente para o analyzeHeadless: JAVA_HOME num JDK suportado (se houver)."""
+    jdk = _find_jdk()
+    if jdk:
+        return {**os.environ, "JAVA_HOME": jdk}
+    return None
+
+
 def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
     """Análise via Ghidra headless (no PATH ou portátil no pendrive do lab)."""
     path = _resolve(lab_root, str(args.get("path", "")))
@@ -251,11 +278,10 @@ def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
         [
             analyze, str(project_dir), project_name,
             "-import", str(path),
-            "-postScript", "DecompileHeadless.java",
-            "-scriptPath", str(project_dir),
-            "-deleteProject",
+            "-overwrite",
         ],
         timeout=600,
+        env=_ghidra_env(),
     )
     return out or "(sem saída do analyzeHeadless)"
 
@@ -398,10 +424,11 @@ def build_research_tools(registry: ToolRegistry, lab_root: Path) -> None:
         Tool(
             name="ghidra_analyze",
             description=(
-                "Análise com Ghidra headless (decompilação) de um binário do lab. "
-                "Requer analyzeHeadless no PATH; se não estiver instalado, retorna "
-                "erro com instrução de instalação. Use para decompilar funções "
-                "suspeitas em C de alto nível."
+                "Importa e analisa um binário do lab no Ghidra headless (auto-analysis "
+                "completa: identifica funções, desassembly, referências). Requer o Ghidra "
+                "instalado (no PATH) ou portátil no pendrive (tools/ghidra*/support/); "
+                "detecta automaticamente e usa um JDK 21-24 compatível. O projeto fica em "
+                "<lab>/projects/ghidra/. Use para análise profunda além do radare2."
             ),
             parameters={"type": "object", "properties": {"path": {"type": "string"}, "project": {"type": "string", "description": "Nome do projeto ghidra (default: nome do arquivo)."}}, "required": ["path"]},
             func=lambda a, lr=lab_root: ghidra_analyze_tool(a, lr),

@@ -105,8 +105,9 @@ def ssh_run(remote_cmd: str) -> str:
 def cmd_up() -> None:
     print(f"[1/4] iniciando o pod {POD_ID} ...")
     try:
-        d = graphql(f'mutation {{ podStart(input: {{podId: "{POD_ID}"}}) {{ id desiredStatus }} }}')
-        st = ((d.get("data") or {}).get("podStart") or {}).get("desiredStatus", d)
+        # RunPod renomeou podStart -> podResume (novo schema GraphQL).
+        d = graphql(f'mutation {{ podResume(input: {{podId: "{POD_ID}", gpuCount: 1}}) {{ id desiredStatus }} }}')
+        st = ((d.get("data") or {}).get("podResume") or {}).get("desiredStatus", d)
         print(f"      -> {st}")
     except urllib.error.HTTPError as e:
         sys.exit(f"      ERRO: HTTP {e.code} ao iniciar (chave válida?).")
@@ -161,6 +162,9 @@ def cmd_create() -> None:
     """Cria um POD NOVO (via podFindAndDeploy) e devolve o id + próximos passos."""
     gpu = sys.argv[2] if len(sys.argv) > 2 else "NVIDIA L40S"
     print(f"criando pod com GPU '{gpu}' ...")
+    # ATENÇÃO: o schema novo do RunPod renomeou esta mutation para
+    # podFindAndDeployOnDemand e mudou o input (cloudType virou enum,
+    # startSsh/ports podem não existir mais). NÃO testado — revisar antes de usar.
     q = f'''mutation {{
       podFindAndDeploy(input: {{
         name: "redteam-brain",

@@ -75,7 +75,13 @@ def cmd_mount() -> None:
     if not dev:
         print("ERRO: não achei o pendrive ULTRONLAB. Está conectado?")
         sys.exit(1)
-    if (MOUNT_POINT / ".ultron-lab").is_file():
+    try:
+        already = (MOUNT_POINT / ".ultron-lab").is_file()
+    except OSError:
+        # Mountpoint órfão (device caiu e reconectou em outro nome): limpa antes.
+        already = False
+        _sudo(["umount", "-l", str(MOUNT_POINT)])
+    if already:
         print(f"Já montado em {MOUNT_POINT}.")
         sys.exit(0)
     code, out = _sudo(["mkdir", "-p", str(MOUNT_POINT)])

@@ -65,10 +65,13 @@ def _resolve(lab_root: Path, p: str) -> Path:
 
 def _require_file(path: Path) -> str | None:
     """Devolve mensagem de erro se o arquivo não existe/é diretório, senão None."""
-    if not path.exists():
-        return f"ERRO: arquivo não encontrado: {path} (o lab está montado em {path.anchor or '/'}?)"
-    if path.is_dir():
-        return f"ERRO: '{path}' é um diretório — aponte para o binário."
+    try:
+        if not path.exists():
+            return f"ERRO: arquivo não encontrado: {path} (o lab está montado em {path.anchor or '/'}?)"
+        if path.is_dir():
+            return f"ERRO: '{path}' é um diretório — aponte para o binário."
+    except OSError as e:
+        return f"ERRO: não foi possível acessar {path} — o pendrive do lab pode ter sido desconectado ({e})."
     return None
 
 
@@ -226,10 +229,14 @@ def _find_ghidra(lab_root: Path) -> str | None:
     if p:
         return p
     tools_dir = lab_root / "tools"
-    if tools_dir.is_dir():
-        for d in sorted(tools_dir.glob("ghidra*/support/analyzeHeadless")):
-            if d.exists():
-                return str(d)
+    try:
+        if tools_dir.is_dir():
+            for d in sorted(tools_dir.glob("ghidra*/support/analyzeHeadless")):
+                if d.exists():
+                    return str(d)
+    except OSError:
+        # pendrive desconectado no meio da varredura — trata como "não encontrado".
+        return None
     return None
 
 

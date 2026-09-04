@@ -62,8 +62,12 @@ def find_lab(config: dict | None = None) -> Path | None:
         if key in seen:
             continue
         seen.add(key)
-        if (c / MARKER).is_file():
-            return c
+        try:
+            if (c / MARKER).is_file():
+                return c
+        except OSError:
+            # mountpoint órfão (pendrive caiu) — ignora e segue para o próximo.
+            continue
     return None
 
 

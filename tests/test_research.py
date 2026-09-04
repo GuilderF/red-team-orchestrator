@@ -45,6 +45,12 @@ class TestRequireFile(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertIn("diretório", _require_file(Path(d)))
 
+    def test_io_error_returns_clean_message(self):
+        # Pendrive desconectado no meio da chamada -> mensagem limpa, não exceção.
+        with mock.patch("pathlib.Path.exists", side_effect=OSError(5, "Input/output error")):
+            out = _require_file(Path("/mnt/ultron-lab/tools"))
+        self.assertIn("desconectado", out)
+
 
 class TestBinInfo(unittest.TestCase):
     def test_missing_file_errors(self):

@@ -150,14 +150,34 @@ def list_functions_tool(args: dict[str, Any], lab_root: Path) -> str:
     if err := _require_file(path):
         return err
     limit = int(args.get("limit", 100))
-    out = _r2(str(path), "aa; afl", timeout=300)
+    out = _r2(str(path), "aa; aflj", timeout=300)
     if out.startswith("ERRO"):
         return out
-    funcs = [ln for ln in out.splitlines() if ln.strip()]
-    total = len(funcs)
-    shown = funcs[:limit]
-    header = f"{total} função(ões) encontradas (mostrando {len(shown)}):"
-    return header + "\n" + "\n".join(shown)
+    try:
+        funcs = json.loads(out)
+    except json.JSONDecodeError:
+        # Fallback para o formato texto do afl.
+        funcs = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        return f"{len(funcs)} função(ões):\n" + "\n".join(funcs[:limit])
+    # Filtra imports/thunks (sym.imp.*) e ordena por tamanho (as maiores costumam
+    # concentrar a lógica e os bugs). Mostra as funções REAIS do binário.
+    real = [
+        f for f in funcs
+        if f.get("type") != "imp" and not str(f.get("name", "")).startswith("sym.imp.")
+    ]
+    real.sort(key=lambda f: int(f.get("size") or 0), reverse=True)
+    total = len(real)
+    shown = real[:limit]
+    lines = []
+    for f in shown:
+        name = f.get("name", "?")
+        size = f.get("size", "?")
+        loc = f.get("offset") or f.get("addr") or "?"
+        lines.append(f"{name} @ {loc} (size={size})")
+    return (
+        f"{total} função(ões) reais (sem imports), top {len(shown)} por tamanho:\n"
+        + "\n".join(lines)
+    )
 
 
 def find_dangerous_calls_tool(args: dict[str, Any], lab_root: Path) -> str:
@@ -167,18 +187,28 @@ def find_dangerous_calls_tool(args: dict[str, Any], lab_root: Path) -> str:
     imports = _r2(str(path), "aa; ii", timeout=300)
     if imports.startswith("ERRO"):
         return imports
-    # ii imprime linhas tipo: 'ordinal addr bind type lib name' ou '... sym.imp.system'
-    hits: list[str] = []
+    found: list[str] = []
     for ln in imports.splitlines():
         for d in DANGEROUS:
             if d in ln:
-                hits.append(ln.strip())
+                found.append(d)
                 break
-    if not hits:
+    # Dedupe preservando ordem.
+    found = list(dict.fromkeys(found))
+    if not found:
         return ("Nenhuma chamada perigosa encontrada nos IMPORTS (system/exec/strcpy/gets/...). "
                 "Use list_functions + disassemble para inspecionar manualmente, ou "
                 "r2_cmd com 'axt' para xrefs específicas.")
-    return f"{len(hits)} import(s) perigoso(s) (fontes clássicas de RCE/overflow):\n" + "\n".join(hits)
+    # Callers (xrefs) de cada função perigosa — diz ONDE auditar no código.
+    cmds = "aa; " + "; ".join(f"axt sym.imp.{d}" for d in found)
+    xrefs = _r2(str(path), cmds, timeout=300)
+    out_lines = [f"{len(found)} função(ões) perigosa(s) importada(s): {', '.join(found)}"]
+    out_lines.append("--- callers (xrefs) — audite estas funções ---")
+    if xrefs and not xrefs.startswith("ERRO"):
+        out_lines.append(xrefs.strip())
+    else:
+        out_lines.append("(sem xrefs — análise incompleta; use disassemble nos callers)")
+    return "\n".join(out_lines)
 
 
 def disassemble_tool(args: dict[str, Any], lab_root: Path) -> str:
@@ -266,40 +296,122 @@ def _find_jdk() -> str | None:
     return None
 
 
-def _ghidra_env() -> dict | None:
-    """Ambiente para o analyzeHeadless: JAVA_HOME num JDK suportado (se houver)."""
-    jdk = _find_jdk()
-    if jdk:
-        return {**os.environ, "JAVA_HOME": jdk}
+def _find_ghidra_script(lab_root: Path) -> Path | None:
+    """Devolve o script DecompileHeadless.java (no lab ou na cópia do repositório)."""
+    repo = Path(__file__).resolve().parent.parent.parent
+    for c in (
+        lab_root / "tools" / "ghidra_scripts" / "DecompileHeadless.java",
+        repo / "scripts" / "ghidra_scripts" / "DecompileHeadless.java",
+    ):
+        if c.is_file():
+            return c
     return None
 
 
-def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
-    """Análise via Ghidra headless (no PATH ou portátil no pendrive do lab)."""
-    path = _resolve(lab_root, str(args.get("path", "")))
-    if err := _require_file(path):
-        return err
-    analyze = _find_ghidra(lab_root)
-    if not analyze:
+def _ghidra_env(extra: dict | None = None) -> dict:
+    """Ambiente para o analyzeHeadless: JAVA_HOME num JDK suportado + vars do script."""
+    env = dict(os.environ)
+    jdk = _find_jdk()
+    if jdk:
+        env["JAVA_HOME"] = jdk
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _ghidra_err(lab_root: Path) -> str | None:
+    """Mensagem de erro se o Ghidra ou o script de decompilação não existem."""
+    if not _find_ghidra(lab_root):
         return (
             "ERRO: Ghidra (analyzeHeadless) não encontrado. Instale-o no sistema "
             "('sudo apt install ghidra') ou coloque o Ghidra portátil em "
             f"{lab_root / 'tools'} (ex.: ghidra_12.1.3_PUBLIC/) — o módulo detecta "
             "o analyzeHeadless em tools/ghidra*/support/ automaticamente."
         )
+    if not _find_ghidra_script(lab_root):
+        return (
+            "ERRO: script DecompileHeadless.java não encontrado em "
+            f"{lab_root / 'tools' / 'ghidra_scripts'}. O módulo precisa dele para "
+            "decompilar funções em C."
+        )
+    return None
+
+
+def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
+    """Importa, analisa e DECOMPILA o binário (até `limit` funções), devolvendo C."""
+    path = _resolve(lab_root, str(args.get("path", "")))
+    if err := _require_file(path):
+        return err
+    if err := _ghidra_err(lab_root):
+        return err
+    analyze = _find_ghidra(lab_root)
+    script = _find_ghidra_script(lab_root)
+    limit = int(args.get("limit", 30))
     project_dir = lab_root / "projects" / "ghidra"
     project_dir.mkdir(parents=True, exist_ok=True)
     project_name = str(args.get("project", path.stem))
+    outfile = project_dir / f"{project_name}.c"
     out = _run(
         [
             analyze, str(project_dir), project_name,
             "-import", str(path),
             "-overwrite",
+            "-postScript", "DecompileHeadless.java",
+            "-scriptPath", str(script.parent),
         ],
-        timeout=600,
-        env=_ghidra_env(),
+        timeout=900,
+        env=_ghidra_env({"GHIDRA_OUT": str(outfile), "GHIDRA_MAX": str(limit)}),
     )
-    return out or "(sem saída do analyzeHeadless)"
+    try:
+        c = outfile.read_text(encoding="utf-8") if outfile.exists() else ""
+    except OSError:
+        c = ""
+    if not c:
+        tail = (out or "(sem saída)")[-600:]
+        return "ERRO: Ghidra não gerou saída decompilada.\n" + tail
+    n_funcs = c.count("// =====")
+    return (
+        f"Ghidra decompilou {n_funcs} função(ões) de {path} "
+        f"(arquivo completo em {outfile}). Preview:\n\n{c[:MAX_OUTPUT]}"
+    )
+
+
+def ghidra_decompile_tool(args: dict[str, Any], lab_root: Path) -> str:
+    """Decompila UMA função específica do binário e devolve o C."""
+    path = _resolve(lab_root, str(args.get("path", "")))
+    if err := _require_file(path):
+        return err
+    function = str(args.get("function", "")).strip()
+    if not function:
+        return "ERRO: informe o nome da 'function' a decompilar."
+    if err := _ghidra_err(lab_root):
+        return err
+    analyze = _find_ghidra(lab_root)
+    script = _find_ghidra_script(lab_root)
+    project_dir = lab_root / "projects" / "ghidra"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    project_name = str(args.get("project", path.stem))
+    safe = re.sub(r"[^A-Za-z0-9_.]", "_", function)
+    outfile = project_dir / f"{project_name}.{safe}.c"
+    out = _run(
+        [
+            analyze, str(project_dir), project_name,
+            "-import", str(path),
+            "-overwrite",
+            "-postScript", "DecompileHeadless.java",
+            "-scriptPath", str(script.parent),
+        ],
+        timeout=900,
+        env=_ghidra_env({"GHIDRA_OUT": str(outfile), "GHIDRA_FUNC": function}),
+    )
+    try:
+        c = outfile.read_text(encoding="utf-8") if outfile.exists() else ""
+    except OSError:
+        c = ""
+    if not c:
+        tail = (out or "(sem saída)")[-600:]
+        return f"ERRO: função '{function}' não foi decompilada.\n" + tail
+    return c[:MAX_OUTPUT]
 
 
 def lab_status_tool(args: dict[str, Any]) -> str:
@@ -440,13 +552,26 @@ def build_research_tools(registry: ToolRegistry, lab_root: Path) -> None:
         Tool(
             name="ghidra_analyze",
             description=(
-                "Importa e analisa um binário do lab no Ghidra headless (auto-analysis "
-                "completa: identifica funções, desassembly, referências). Requer o Ghidra "
-                "instalado (no PATH) ou portátil no pendrive (tools/ghidra*/support/); "
-                "detecta automaticamente e usa um JDK 21-24 compatível. O projeto fica em "
-                "<lab>/projects/ghidra/. Use para análise profunda além do radare2."
+                "Importa, analisa e DECOMPILA um binário do lab no Ghidra headless "
+                "(auto-analysis + decompilação de até 'limit' funções, default 30), "
+                "devolvendo o código C. Requer o Ghidra (no PATH ou portátil em "
+                "tools/ghidra*/support/) e o script tools/ghidra_scripts/DecompileHeadless.java. "
+                "O C completo fica em <lab>/projects/ghidra/<projeto>.c. Use para enxergar "
+                "o código de alto nível e achar bugs (overflow, format string, lógica)."
             ),
-            parameters={"type": "object", "properties": {"path": {"type": "string"}, "project": {"type": "string", "description": "Nome do projeto ghidra (default: nome do arquivo)."}}, "required": ["path"]},
+            parameters={"type": "object", "properties": {"path": {"type": "string"}, "project": {"type": "string", "description": "Nome do projeto ghidra (default: nome do arquivo)."}, "limit": {"type": "integer", "description": "Máx. de funções a decompilar (default 30)."}}, "required": ["path"]},
             func=lambda a, lr=lab_root: ghidra_analyze_tool(a, lr),
+        )
+    )
+    registry.register(
+        Tool(
+            name="ghidra_decompile",
+            description=(
+                "Decompila UMA função específica de um binário do lab e devolve o C. "
+                "Use depois de list_functions/find_dangerous_calls para auditar uma função "
+                "suspeita em detalhe (ex.: ghidra_decompile(function='ngx_http_ssi_body_filter'))."
+            ),
+            parameters={"type": "object", "properties": {"path": {"type": "string"}, "function": {"type": "string", "description": "Nome da função a decompilar."}, "project": {"type": "string", "description": "Nome do projeto ghidra (default: nome do arquivo)."}}, "required": ["path", "function"]},
+            func=lambda a, lr=lab_root: ghidra_decompile_tool(a, lr),
         )
     )

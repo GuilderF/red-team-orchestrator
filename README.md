@@ -25,8 +25,9 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 - Arquivos: `write_file` / `append_file` para criar scripts/conteúdo longos sem
   heredoc (evita JSON inválido nas tool calls).
 - **Vuln research (0-days/RCE)**: `bin_info`, `check_hardening`, `list_functions`,
-  `find_dangerous_calls`, `disassemble`, `search_strings`, `r2_cmd`, `ghidra_analyze`
-  — disponíveis quando o lab `~/ultron-lab` existe (ver abaixo).
+  `find_dangerous_calls`, `disassemble`, `search_strings`, `r2_cmd`, `ghidra_analyze`,
+  `ghidra_decompile` (decompila função específica em C) — disponíveis quando o lab
+  `~/ultron-lab` existe (ver abaixo).
 - Achados/relatório: record_finding, report_findings, list_findings, progress —
   relatório determinístico POR HOST com veredito VULNERÁVEL / SEM VULNERABILIDADE.
 - **Batch**: `scan_hosts` escaneia N hosts em paralelo (resumo compacto, detalhes na base).
@@ -47,8 +48,9 @@ Estrutura do lab: `targets/` (binários alvo, um subdir por alvo), `tools/`
 `findings/` (candidatos a 0-day), `reports/`, `data/`.
 
 Fluxo por alvo: `bin_info` → `check_hardening` → `list_functions` →
-`find_dangerous_calls` → `disassemble`. A tool `lab_status` está sempre
-disponível e diz se o lab está disponível.
+`find_dangerous_calls` → `ghidra_analyze` (decompila N funções em C) →
+`ghidra_decompile` (audita uma função específica). A tool `lab_status` está
+sempre disponível e diz se o lab está disponível.
 
 ## Confiabilidade
 
@@ -70,7 +72,7 @@ Use `config.example.json` como modelo.
 
 ## Testes
 
-`python3 -m unittest discover -s tests`  (284 verdes)
+`python3 -m unittest discover -s tests`  (285 verdes)
 
 ## Aviso
 

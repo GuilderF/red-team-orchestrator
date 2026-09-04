@@ -17,6 +17,7 @@ from src.tools.research import (
     build_research_tools,
     check_hardening_tool,
     find_dangerous_calls_tool,
+    ghidra_decompile_tool,
     lab_status_tool,
     search_strings_tool,
 )
@@ -139,6 +140,13 @@ class TestSearchStrings(unittest.TestCase):
 
 
 class TestFindGhidra(unittest.TestCase):
+    def test_decompile_requires_function(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "alvo.bin")
+            p.write_bytes(b"\x7fELF")
+            out = ghidra_decompile_tool({"path": str(p), "function": ""}, Path("/lab"))
+        self.assertIn("informe o nome", out)
+
     def test_finds_portable_ghidra_in_lab_tools(self):
         with tempfile.TemporaryDirectory() as d:
             lab = Path(d)
@@ -171,7 +179,8 @@ class TestBuildTools(unittest.TestCase):
         reg = ToolRegistry(_armed_gate())
         build_research_tools(reg, Path("/lab"))
         for n in ("bin_info", "check_hardening", "list_functions", "find_dangerous_calls",
-                  "disassemble", "search_strings", "r2_cmd", "ghidra_analyze"):
+                  "disassemble", "search_strings", "r2_cmd", "ghidra_analyze",
+                  "ghidra_decompile"):
             self.assertIn(n, reg.names())
 
     def test_research_tools_not_registered_without_build(self):

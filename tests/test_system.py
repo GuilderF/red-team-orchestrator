@@ -5,7 +5,13 @@ from unittest import mock
 
 from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
-from src.tools.system import DENYLIST, build_system_tools, run_command_tool
+from src.tools.system import (
+    DENYLIST,
+    append_file_tool,
+    build_system_tools,
+    run_command_tool,
+    write_file_tool,
+)
 
 
 def _running_gate():
@@ -91,6 +97,33 @@ class TestRunCommand(unittest.TestCase):
         self.assertIn("run_command", reg.names())
         self.assertIsNone(reg._tools["run_command"].target_arg)
         self.assertEqual(reg._tools["run_command"].host_scan_args, ["command"])
+
+
+class TestFileTools(unittest.TestCase):
+    def test_write_file_creates(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            out = write_file_tool({"path": f"{d}/a.py", "content": "print('oi')\n"})
+            self.assertIn("Arquivo escrito", out)
+            self.assertEqual(Path(f"{d}/a.py").read_text(), "print('oi')\n")
+
+    def test_append_file_appends(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            write_file_tool({"path": f"{d}/a.py", "content": "linha1\n"})
+            append_file_tool({"path": f"{d}/a.py", "content": "linha2\n"})
+            self.assertEqual(Path(f"{d}/a.py").read_text(), "linha1\nlinha2\n")
+
+    def test_write_file_empty_path(self):
+        self.assertIn("vazio", write_file_tool({"path": "  ", "content": "x"}))
+
+    def test_file_tools_registered(self):
+        reg = ToolRegistry(_running_gate())
+        build_system_tools(reg)
+        self.assertIn("write_file", reg.names())
+        self.assertIn("append_file", reg.names())
 
 
 class TestDenylist(unittest.TestCase):

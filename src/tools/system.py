@@ -112,6 +112,37 @@ def run_command_tool(args: dict[str, Any]) -> str:
     return out.strip() or "(sem saída)"
 
 
+def write_file_tool(args: dict[str, Any]) -> str:
+    """Escreve (cria/sobrescreve) um arquivo local — sem passar pelo shell."""
+    path = str(args.get("path", "")).strip()
+    content = args.get("content", "")
+    if not path:
+        return "ERRO: caminho vazio."
+    p = Path(path).expanduser()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    except OSError as e:
+        return f"ERRO ao escrever {p}: {e}"
+    return f"Arquivo escrito: {p} ({len(content)} chars)."
+
+
+def append_file_tool(args: dict[str, Any]) -> str:
+    """Anexa conteúdo ao final de um arquivo local (para escrever em partes)."""
+    path = str(args.get("path", "")).strip()
+    content = args.get("content", "")
+    if not path:
+        return "ERRO: caminho vazio."
+    p = Path(path).expanduser()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(content)
+    except OSError as e:
+        return f"ERRO ao anexar em {p}: {e}"
+    return f"Anexado em {p} ({len(content)} chars)."
+
+
 def build_system_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -121,8 +152,9 @@ def build_system_tools(registry: ToolRegistry) -> None:
                 "binário com pipes, redirecionamentos e encadeamento (shell=True), "
                 "INCLUSIVE com sudo (a senha é injetada automaticamente — use 'sudo "
                 "<comando>' quando precisar de root). Use para operar o toolkit Kali "
-                "completo, comandos simples de terminal E criar/editar arquivos e "
-                "scripts (heredoc 'cat > arq <<EOF', printf, tee ou 'python3 -c'). "
+                "completo, comandos simples de terminal E criar/editar arquivos. Para "
+                "criar arquivos/scripts longos ou multi-linha, prefira a tool 'write_file' "
+                "(mais confiável que heredoc). "
                 "Todo host/IP no comando é validado contra o escopo autorizado pelo "
                 "gate — fora dele é bloqueado. Evite comandos INTERATIVOS (vi, vim, "
                 "nano, less, ssh interativo, 'sudo su') — eles travam até o timeout. "
@@ -142,5 +174,57 @@ def build_system_tools(registry: ToolRegistry) -> None:
             func=run_command_tool,
             target_arg=None,
             host_scan_args=["command"],
+        )
+    )
+    registry.register(
+        Tool(
+            name="write_file",
+            description=(
+                "Escreve (cria ou sobrescreve) um arquivo local com o conteúdo "
+                "fornecido. Use para criar scripts, código-fonte, configs, notas e "
+                "relatórios — mais confiável que heredoc no shell para conteúdo "
+                "multi-linha. Para conteúdo muito grande, escreva em partes: primeira "
+                "chamada com 'write_file' e as seguintes com 'append_file'."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Caminho do arquivo (ex.: ~/rce_lab/exploit.py).",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Conteúdo completo do arquivo (texto UTF-8).",
+                    },
+                },
+                "required": ["path", "content"],
+            },
+            func=write_file_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="append_file",
+            description=(
+                "Anexa conteúdo ao FINAL de um arquivo existente (ou cria se não "
+                "existir). Use junto com 'write_file' para montar arquivos grandes em "
+                "várias chamadas menores."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Caminho do arquivo a anexar.",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Conteúdo a acrescentar ao final.",
+                    },
+                },
+                "required": ["path", "content"],
+            },
+            func=append_file_tool,
         )
     )

@@ -14,7 +14,7 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 - `python3 webui.py`  -> interface web em http://127.0.0.1:9000
 - `python3 main.py`  -> CLI interativo
 
-## Capacidades (37 tools)
+## Capacidades (39 tools)
 
 - Recon: nmap (ping sweep/connect/SYN), masscan, local_network, subfinder, nikto, ffuf.
 - HTTP/TLS: http_probe/request/headers, tls_config, cert_check.
@@ -22,6 +22,8 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
   cve_lookup, lookup_exploit, draft_exploit.
 - Exploração: msf_search/msf_run/msf_resource; shell livre `run_command` (com
   sudo) para TODO o arsenal do Kali (`list_tools` inventaria o que está instalado).
+- Arquivos: `write_file` / `append_file` para criar scripts/conteúdo longos sem
+  heredoc (evita JSON inválido nas tool calls).
 - Achados/relatório: record_finding, report_findings, list_findings, progress —
   relatório determinístico POR HOST com veredito VULNERÁVEL / SEM VULNERABILIDADE.
 - **Batch**: `scan_hosts` escaneia N hosts em paralelo (resumo compacto, detalhes na base).
@@ -50,7 +52,7 @@ Use `config.example.json` como modelo.
 
 ## Testes
 
-`python3 -m unittest discover -s tests`  (255 verdes)
+`python3 -m unittest discover -s tests`  (260 verdes)
 
 ## Aviso
 

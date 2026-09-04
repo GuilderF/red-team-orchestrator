@@ -199,6 +199,25 @@ class TestReActLoop(unittest.TestCase):
         with self.assertRaises(LLMError):
             orch.run("objetivo", gate)
 
+    def test_passes_max_tokens_to_llm(self):
+        # Regressão: max_tokens do config era ignorado na chamada real, fazendo o
+        # llama-server truncar tool calls grandes no meio do JSON (JSON inválido).
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+
+        class CaptureLLM:
+            def __init__(self):
+                self.seen_kw = {}
+
+            def chat_completion(self, messages, tools=None, **kw):
+                self.seen_kw = kw
+                return {"content": "DONE", "tool_calls": []}
+
+        llm = CaptureLLM()
+        orch = Orchestrator(llm, registry, "sys", max_steps=10, max_tokens=4096)
+        orch.run("objetivo", gate)
+        self.assertEqual(llm.seen_kw.get("max_tokens"), 4096)
+
     def test_cancel_event_preset_means_no_steps(self):
         gate = _armed_gate()
         registry = ToolRegistry(gate)

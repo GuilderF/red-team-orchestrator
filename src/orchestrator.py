@@ -187,17 +187,20 @@ class Orchestrator:
 
     _TOOL_JSON_HINT = (
         "A chamada de ferramenta anterior falhou: os argumentos não eram JSON válido "
-        "(quebra de linha ou aspas sem escape). Gere a tool call de novo com argumentos "
-        "em JSON VÁLIDO — escape quebras de linha como \\n e evite heredoc dentro dos "
-        "argumentos. Para conteúdo multi-linha no run_command, use 'printf' com \\n "
-        "explícito ou uma linha única com ';'."
+        "(em geral por excesso de tamanho ou aspas sem escape). Refaça de forma MAIS "
+        "CURTA. Não coloque scripts/arquivos longos dentro de argumentos de tool — para "
+        "criar arquivos use a tool 'write_file' (uma chamada por arquivo; divida conteúdo "
+        "grande em partes com 'append_file'). Em comandos de shell, evite heredoc "
+        "multi-linha; prefira comandos curtos de uma linha com ';'."
     )
 
     def _chat(self, tools: list[dict[str, Any]]):
         """chat_completion com retry quando o servidor rejeita tool args malformados."""
         for _ in range(3):
             try:
-                return self.llm.chat_completion(self.history, tools=tools)
+                return self.llm.chat_completion(
+                    self.history, tools=tools, max_tokens=self.max_tokens
+                )
             except LLMError as e:
                 msg = str(e).lower()
                 if "parse tool call" not in msg and "json" not in msg:

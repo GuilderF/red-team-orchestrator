@@ -438,8 +438,9 @@ def lab_status_tool(args: dict[str, Any]) -> str:
         f"LAB DISPONÍVEL: '{name}' em {root} ({free}). "
         f"Alvos em {root}/targets, achados em {root}/findings, relatórios em {root}/reports. "
         f"As tools de vuln research (bin_info, check_hardening, list_functions, "
-        f"find_dangerous_calls, disassemble, search_strings, r2_cmd, ghidra_analyze) "
-        f"estão DISPONÍVEIS."
+        f"find_dangerous_calls, disassemble, search_strings, r2_cmd, ghidra_analyze, "
+        f"ghidra_decompile) e de fuzzing (fuzz_build, fuzz_run, fuzz_triage) estão "
+        f"DISPONÍVEIS."
     )
 
 

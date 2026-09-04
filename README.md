@@ -14,7 +14,7 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 - `python3 webui.py`  -> interface web em http://127.0.0.1:9000
 - `python3 main.py`  -> CLI interativo
 
-## Capacidades (48 tools)
+## Capacidades (52 tools)
 
 - Recon: nmap (ping sweep/connect/SYN), masscan, local_network, subfinder, nikto, ffuf.
 - HTTP/TLS: http_probe/request/headers, tls_config, cert_check.
@@ -28,6 +28,9 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
   `find_dangerous_calls`, `disassemble`, `search_strings`, `r2_cmd`, `ghidra_analyze`,
   `ghidra_decompile` (decompila função específica em C) — disponíveis quando o lab
   `~/ultron-lab` existe (ver abaixo).
+- **Fuzzing (0-days)**: `fuzz_build` (compila harness com libFuzzer/AFL++),
+  `fuzz_run` (roda o fuzzer e reporta crashes), `fuzz_triage` (reproduz crash com
+  ASAN report) — caça bugs de memória (overflow, UAF, OOB).
 - Achados/relatório: record_finding, report_findings, list_findings, progress —
   relatório determinístico POR HOST com veredito VULNERÁVEL / SEM VULNERABILIDADE.
 - **Batch**: `scan_hosts` escaneia N hosts em paralelo (resumo compacto, detalhes na base).
@@ -72,7 +75,7 @@ Use `config.example.json` como modelo.
 
 ## Testes
 
-`python3 -m unittest discover -s tests`  (285 verdes)
+`python3 -m unittest discover -s tests`  (294 verdes)
 
 ## Aviso
 

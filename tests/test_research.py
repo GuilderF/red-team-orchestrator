@@ -1,0 +1,127 @@
+"""Testes do módulo de vuln research (tools de engenharia reversa)."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from src.gate import AuthorizationGate
+from src.tools.registry import ToolRegistry
+from src.tools.research import (
+    _require_file,
+    _resolve,
+    bin_info_tool,
+    build_lab_tools,
+    build_research_tools,
+    check_hardening_tool,
+    find_dangerous_calls_tool,
+    lab_status_tool,
+)
+
+
+def _armed_gate():
+    gate = AuthorizationGate()
+    gate.declare_objective("analisar binario")
+    gate.confirm_objective()
+    gate.confirm_authorization(scope={"hosts": ["127.0.0.1"]})
+    return gate
+
+
+class TestResolve(unittest.TestCase):
+    def test_relative_resolves_against_lab(self):
+        self.assertEqual(_resolve(Path("/lab"), "targets/foo/foo.bin"), Path("/lab/targets/foo/foo.bin"))
+
+    def test_absolute_unchanged(self):
+        self.assertEqual(_resolve(Path("/lab"), "/etc/passwd"), Path("/etc/passwd"))
+
+
+class TestRequireFile(unittest.TestCase):
+    def test_missing_file(self):
+        self.assertIn("não encontrado", _require_file(Path("/nonexistent/xyz.bin")))
+
+    def test_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("diretório", _require_file(Path(d)))
+
+
+class TestBinInfo(unittest.TestCase):
+    def test_missing_file_errors(self):
+        self.assertIn("não encontrado", bin_info_tool({"path": "nao_existe"}, Path("/lab")))
+
+
+class TestDangerousCalls(unittest.TestCase):
+    def _bin(self, d):
+        p = Path(d, "alvo.bin")
+        p.write_bytes(b"\x7fELF")
+        return str(p)
+
+    def test_detects_system_and_strcpy(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self._bin(d)
+            imports = "0x1000 0 0 GLOBAL FUNC sym.imp.system\n0x2000 0 0 GLOBAL FUNC sym.imp.strcpy\n"
+            with mock.patch("src.tools.research._r2", return_value=imports):
+                out = find_dangerous_calls_tool({"path": p}, Path("/lab"))
+            self.assertIn("system", out)
+            self.assertIn("strcpy", out)
+
+    def test_none_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self._bin(d)
+            with mock.patch("src.tools.research._r2", return_value="0x1000 0 0 GLOBAL FUNC sym.imp.foo\n"):
+                out = find_dangerous_calls_tool({"path": p}, Path("/lab"))
+            self.assertIn("Nenhuma", out)
+
+
+class TestHardening(unittest.TestCase):
+    def test_reports_mitigations(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "alvo.bin")
+            p.write_bytes(b"\x7fELF")
+            hdr = "ELF Header:\n  Class: ELF64\n  Type: DYN (Position-Independent Executable file)"
+            prog = "  GNU_STACK 0x0 RW 0x0\n  GNU_RELRO 0x0 0x2d000"
+            sym = "  1: 0x0 0 FUNC GLOBAL __stack_chk_fail\n  2: 0x0 0 FUNC GLOBAL __printf_chk"
+            # ordem das chamadas a _run: readelf -h, -lW, -d (BIND_NOW), -s, -d (RPATH)
+            with mock.patch("src.tools.research.shutil.which", return_value=None), \
+                 mock.patch("src.tools.research._run", side_effect=[hdr, prog, "", sym, ""]):
+                out = check_hardening_tool({"path": str(p)}, Path("/lab"))
+            self.assertIn("PIE: SIM", out)
+            self.assertIn("CANARY: SIM", out)
+
+
+class TestLabStatus(unittest.TestCase):
+    def test_disconnected(self):
+        with mock.patch("src.lab.find_lab", return_value=None):
+            out = lab_status_tool({})
+        self.assertIn("DESCONECTADO", out)
+
+    def test_connected(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".ultron-lab").write_text(json.dumps({"name": "ultron-lab"}), encoding="utf-8")
+            with mock.patch("src.lab.find_lab", return_value=Path(d)):
+                out = lab_status_tool({})
+        self.assertIn("CONECTADO", out)
+
+
+class TestBuildTools(unittest.TestCase):
+    def test_lab_status_always_registered(self):
+        reg = ToolRegistry(_armed_gate())
+        build_lab_tools(reg)
+        self.assertIn("lab_status", reg.names())
+
+    def test_research_tools_registered(self):
+        reg = ToolRegistry(_armed_gate())
+        build_research_tools(reg, Path("/lab"))
+        for n in ("bin_info", "check_hardening", "list_functions", "find_dangerous_calls",
+                  "disassemble", "search_strings", "r2_cmd", "ghidra_analyze"):
+            self.assertIn(n, reg.names())
+
+    def test_research_tools_not_registered_without_build(self):
+        reg = ToolRegistry(_armed_gate())
+        # sem build_research_tools, as tools de RE não devem existir
+        self.assertNotIn("bin_info", reg.names())
+        self.assertNotIn("disassemble", reg.names())
+
+
+if __name__ == "__main__":
+    unittest.main()

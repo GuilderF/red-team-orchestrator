@@ -36,6 +36,8 @@ from src.tools.evidence import build_evidence_tools
 from src.tools.plan import build_plan_tools
 from src.memory import archive_current_findings, build_memory_tools
 from src.worker import Worker, build_worker_tools
+from src.lab import find_lab
+from src.tools.research import build_lab_tools, build_research_tools
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -120,6 +122,11 @@ def main() -> int:
     build_memory_tools(registry)
     worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
     build_worker_tools(registry, worker)
+    # Lab removível de vuln research (pendrive): lab_status sempre; RE tools só se montado.
+    build_lab_tools(registry)
+    lab_root = find_lab(cfg)
+    if lab_root is not None:
+        build_research_tools(registry, lab_root)
     mission_logger = MissionLogger(
         model=cfg.get("current_model", ""),
         config={

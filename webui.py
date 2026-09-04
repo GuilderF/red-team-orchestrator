@@ -46,6 +46,8 @@ from src.tools.evidence import build_evidence_tools
 from src.tools.plan import build_plan_tools
 from src.memory import archive_current_findings, build_memory_tools
 from src.worker import Worker, build_worker_tools
+from src.lab import find_lab
+from src.tools.research import build_lab_tools, build_research_tools
 
 ROOT = Path(__file__).resolve().parent
 
@@ -143,6 +145,13 @@ class AgentDriver:
         build_memory_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
+
+        # Lab removível de vuln research: lab_status fica SEMPRE registrada; as
+        # tools de engenharia reversa só aparecem quando o pendrive está montado.
+        build_lab_tools(registry)
+        lab_root = find_lab(cfg)
+        if lab_root is not None:
+            build_research_tools(registry, lab_root)
 
         self.registry = registry
         self.orch = Orchestrator(

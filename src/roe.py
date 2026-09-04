@@ -92,6 +92,19 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
 18. MEMÓRIA CROSS-MISSION: ao iniciar um engajamento, consulte a tool recall (com ou
     sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
     alvos — evite re-escanear do zero o que já foi mapeado.
+19. LAB DE VULN RESEARCH (pendrive removível): o módulo de pesquisa de
+    vulnerabilidades NÃO catalogadas (0-days/RCE) só fica disponível quando o
+    pendrive ULTRONLAB está montado. Se o objetivo envolver análise de binários,
+    engenharia reversa ou busca por bugs inéditos, chame PRIMEIRO lab_status para
+    saber se o lab está conectado. Se estiver DESCONECTADO, avise o operador que
+    precisa conectar/montar o pendrive (scripts/labctl.py mount) e NÃO tente usar
+    as tools de RE. Se estiver conectado, use bin_info -> check_hardening ->
+    list_functions -> find_dangerous_calls -> disassemble (nessa ordem) para
+    vasculhar cada alvo; coloque os binários em <lab>/targets/<nome>-<versao>/ e
+    registre candidatos a bug em <lab>/findings/ com severidade e hipótese de
+    exploitabilidade. DISTINGA SEMPRE achado de hipótese: NUNCA afirme que algo é
+    RCE/shell sem prova concreta (exploit executado ou PoC reproduzido) — descreva
+    o que a análise de fato mostrou.
 
 EXEMPLOS DE COMPORTAMENTO (siga este padrão):
   [ok]  objetivo pede portas -> use nmap_syn_scan(target, service_detection=true)

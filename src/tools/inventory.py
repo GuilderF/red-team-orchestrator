@@ -55,7 +55,9 @@ ARSENAL: list[tuple[str, list[str]]] = [
     ]),
     ("Forense / reverse engineering", [
         "binwalk", "foremost", "volatility3", "vol", "autopsy", "ghidra", "radare2",
-        "r2", "gdb", "ltrace", "strace", "objdump", "strings", "exiftool",
+        "r2", "rizin", "rz-bin", "gdb", "gdb-multiarch", "checksec", "ltrace",
+        "strace", "objdump", "readelf", "strings", "exiftool", "jadx", "apktool",
+        "afl-fuzz", "angr", "retdec", "cutter", "ropper",
     ]),
     ("OSINT", ["theharvester", "sherlock", "holehe", "maigret", "phoneinfoga"]),
 ]

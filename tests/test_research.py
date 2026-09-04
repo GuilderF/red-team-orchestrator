@@ -9,6 +9,7 @@ from unittest import mock
 from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
 from src.tools.research import (
+    _find_ghidra,
     _require_file,
     _resolve,
     bin_info_tool,
@@ -101,6 +102,29 @@ class TestLabStatus(unittest.TestCase):
             with mock.patch("src.lab.find_lab", return_value=Path(d)):
                 out = lab_status_tool({})
         self.assertIn("CONECTADO", out)
+
+
+class TestFindGhidra(unittest.TestCase):
+    def test_finds_portable_ghidra_in_lab_tools(self):
+        with tempfile.TemporaryDirectory() as d:
+            lab = Path(d)
+            ah = lab / "tools" / "ghidra_12.1.3_PUBLIC" / "support" / "analyzeHeadless"
+            ah.parent.mkdir(parents=True)
+            ah.write_text("#!/bin/sh\n", encoding="utf-8")
+            with mock.patch("src.tools.research.shutil.which", return_value=None):
+                found = _find_ghidra(lab)
+            self.assertIsNotNone(found)
+            self.assertIn("analyzeHeadless", found)
+
+    def test_prefers_path_over_portable(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch("src.tools.research.shutil.which", return_value="/usr/bin/analyzeHeadless"):
+                self.assertEqual(_find_ghidra(Path(d)), "/usr/bin/analyzeHeadless")
+
+    def test_none_without_ghidra(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch("src.tools.research.shutil.which", return_value=None):
+                self.assertIsNone(_find_ghidra(Path(d)))
 
 
 class TestBuildTools(unittest.TestCase):

@@ -218,17 +218,31 @@ def r2_cmd_tool(args: dict[str, Any], lab_root: Path) -> str:
     return _r2(str(path), cmd, timeout=300)
 
 
+def _find_ghidra(lab_root: Path) -> str | None:
+    """Devolve o caminho do analyzeHeadless (no PATH ou no ghidra portátil do lab)."""
+    p = shutil.which("analyzeHeadless")
+    if p:
+        return p
+    tools_dir = lab_root / "tools"
+    if tools_dir.is_dir():
+        for d in sorted(tools_dir.glob("ghidra*/support/analyzeHeadless")):
+            if d.exists():
+                return str(d)
+    return None
+
+
 def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
-    """Análise via Ghidra headless (só se o ghidra estiver disponível)."""
+    """Análise via Ghidra headless (no PATH ou portátil no pendrive do lab)."""
     path = _resolve(lab_root, str(args.get("path", "")))
     if err := _require_file(path):
         return err
-    analyze = shutil.which("analyzeHeadless")
+    analyze = _find_ghidra(lab_root)
     if not analyze:
         return (
-            "ERRO: Ghidra (analyzeHeadless) não está instalado. Instale com "
-            "'sudo apt install ghidra' ou coloque o ghidra portátil em "
-            f"{lab_root / 'tools'} e adicione ao PATH."
+            "ERRO: Ghidra (analyzeHeadless) não encontrado. Instale-o no sistema "
+            "('sudo apt install ghidra') ou coloque o Ghidra portátil em "
+            f"{lab_root / 'tools'} (ex.: ghidra_12.1.3_PUBLIC/) — o módulo detecta "
+            "o analyzeHeadless em tools/ghidra*/support/ automaticamente."
         )
     project_dir = lab_root / "projects" / "ghidra"
     project_dir.mkdir(parents=True, exist_ok=True)

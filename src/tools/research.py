@@ -303,16 +303,17 @@ def ghidra_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
 
 
 def lab_status_tool(args: dict[str, Any]) -> str:
-    """Informa se o lab (pendrive) está montado e onde."""
+    """Informa se o lab de vuln research está disponível e onde."""
     from src.lab import find_lab, lab_metadata
 
     root = find_lab()
     if root is None:
         return (
-            "LAB DESCONECTADO: o pendrive ULTRONLAB não está montado. O módulo de "
-            "pesquisa de vulnerabilidades (bin_info/check_hardening/disassemble/...) "
-            "está INDISPONÍVEL. Conecte o pendrive e monte com 'scripts/labctl.py mount' "
-            "(ou reinicie a webui) para habilitar."
+            "LAB INDISPONÍVEL: o diretório do laboratório (~/ultron-lab) não foi "
+            "encontrado. O módulo de pesquisa de vulnerabilidades "
+            "(bin_info/check_hardening/disassemble/...) está INDISPONÍVEL. Crie o "
+            "lab (mkdir -p ~/ultron-lab com o marcador .ultron-lab) e reinicie a "
+            "webui para habilitar."
         )
     meta = lab_metadata(root)
     try:
@@ -322,7 +323,7 @@ def lab_status_tool(args: dict[str, Any]) -> str:
         free = "espaço desconhecido"
     name = meta.get("name", root.name)
     return (
-        f"LAB CONECTADO: '{name}' em {root} ({free}). "
+        f"LAB DISPONÍVEL: '{name}' em {root} ({free}). "
         f"Alvos em {root}/targets, achados em {root}/findings, relatórios em {root}/reports. "
         f"As tools de vuln research (bin_info, check_hardening, list_functions, "
         f"find_dangerous_calls, disassemble, search_strings, r2_cmd, ghidra_analyze) "
@@ -336,11 +337,10 @@ def build_lab_tools(registry: ToolRegistry) -> None:
         Tool(
             name="lab_status",
             description=(
-                "Informa se o laboratório removível de vuln research (pendrive "
-                "ULTRONLAB) está montado e onde. O módulo de pesquisa de "
-                "vulnerabilidades não catalogadas só fica disponível quando o "
-                "pendrive está conectado — chame esta tool PRIMEIRO antes de "
-                "tentar usar bin_info/disassemble/etc."
+                "Informa se o laboratório de vuln research (~/ultron-lab) está "
+                "disponível e onde. O módulo de pesquisa de vulnerabilidades não "
+                "catalogadas só fica disponível quando o lab existe — chame esta "
+                "tool PRIMEIRO antes de tentar usar bin_info/disassemble/etc."
             ),
             parameters={"type": "object", "properties": {}, "required": []},
             func=lab_status_tool,

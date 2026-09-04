@@ -26,7 +26,7 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
   heredoc (evita JSON inválido nas tool calls).
 - **Vuln research (0-days/RCE)**: `bin_info`, `check_hardening`, `list_functions`,
   `find_dangerous_calls`, `disassemble`, `search_strings`, `r2_cmd`, `ghidra_analyze`
-  — só disponíveis quando o pendrive do lab está montado (ver abaixo).
+  — disponíveis quando o lab `~/ultron-lab` existe (ver abaixo).
 - Achados/relatório: record_finding, report_findings, list_findings, progress —
   relatório determinístico POR HOST com veredito VULNERÁVEL / SEM VULNERABILIDADE.
 - **Batch**: `scan_hosts` escaneia N hosts em paralelo (resumo compacto, detalhes na base).
@@ -35,24 +35,20 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 - **Memória**: `recall` consulta achados de missões anteriores (memory.db persistente).
 - Meta: `suggest_models`, `delegate_subtask` (worker 1.5B).
 
-## Lab de vuln research (pendrive removível)
+## Lab de vuln research (local ~/ultron-lab)
 
-O módulo de pesquisa de vulnerabilidades NÃO catalogadas (0-days/RCE) vive num
-pendrive dedicado (LABEL `ULTRONLAB`). As tools de engenharia reversa só ficam
-disponíveis quando o pendrive está montado — o agente detecta pelo marcador
-`.ultron-lab` na raiz.
+O módulo de pesquisa de vulnerabilidades NÃO catalogadas (0-days/RCE) vive no
+diretório local `~/ultron-lab`. As tools de engenharia reversa ficam disponíveis
+quando o marcador `.ultron-lab` existe na raiz do lab (detectado em `~/ultron-lab`
+por padrão, configurável via `lab.mount_point`).
 
-- `python3 scripts/labctl.py status`  → lab conectado? onde?
-- `python3 scripts/labctl.py mount`    → acha o device e monta em /mnt/ultron-lab
-- `python3 scripts/labctl.py umount`   → desmonta
-
-Estrutura do lab (raiz do pendrive): `targets/` (binários alvo, um subdir por
-alvo), `tools/` (ferramentas portáteis), `projects/` (projetos ghidra),
+Estrutura do lab: `targets/` (binários alvo, um subdir por alvo), `tools/`
+(ferramentas portáteis — ex.: ghidra), `projects/` (projetos ghidra),
 `findings/` (candidatos a 0-day), `reports/`, `data/`.
 
 Fluxo por alvo: `bin_info` → `check_hardening` → `list_functions` →
 `find_dangerous_calls` → `disassemble`. A tool `lab_status` está sempre
-disponível e diz se o lab está conectado.
+disponível e diz se o lab está disponível.
 
 ## Confiabilidade
 
@@ -74,7 +70,7 @@ Use `config.example.json` como modelo.
 
 ## Testes
 
-`python3 -m unittest discover -s tests`  (278 verdes)
+`python3 -m unittest discover -s tests`  (284 verdes)
 
 ## Aviso
 

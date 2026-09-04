@@ -101,14 +101,14 @@ class TestLabStatus(unittest.TestCase):
     def test_disconnected(self):
         with mock.patch("src.lab.find_lab", return_value=None):
             out = lab_status_tool({})
-        self.assertIn("DESCONECTADO", out)
+        self.assertIn("INDISPONÍVEL", out)
 
     def test_connected(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, ".ultron-lab").write_text(json.dumps({"name": "ultron-lab"}), encoding="utf-8")
             with mock.patch("src.lab.find_lab", return_value=Path(d)):
                 out = lab_status_tool({})
-        self.assertIn("CONECTADO", out)
+        self.assertIn("DISPONÍVEL", out)
 
 
 class TestSearchStrings(unittest.TestCase):

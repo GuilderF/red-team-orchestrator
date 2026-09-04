@@ -1,12 +1,9 @@
-"""Detecção do laboratório removível de vuln research (pendrive ULTRONLAB).
+"""Detecção do laboratório de vuln research (diretório local ~/ultron-lab).
 
-O módulo de pesquisa de vulnerabilidades NÃO catalogadas (0-days / RCE) só fica
-DISPONÍVEL quando o pendrive do lab está montado. A detecção procura o marcador
-`.ultron-lab` na raiz de pontos de montagem candidatos e devolve o caminho raiz
-do lab (ou None se o pendrive estiver desconectado).
-
-A montagem padrão (scripts/labctl.py) usa /mnt/ultron-lab; a auto-montagem do
-udisks2 cai em /media/<user>/<LABEL> — ambas são cobertas aqui.
+O laboratório de pesquisa de vulnerabilidades NÃO catalogadas (0-days / RCE)
+vive em ~/ultron-lab (default). O marcador `.ultron-lab` na raiz identifica o
+lab; o caminho pode ser sobrescrito no config.json via `lab.mount_point`.
+As tools de engenharia reversa são registradas quando o lab é encontrado.
 """
 
 from __future__ import annotations
@@ -16,8 +13,12 @@ from pathlib import Path
 
 MARKER = ".ultron-lab"
 
-# Pontos de montagem padrão, em ordem de prioridade.
+# Pontos de montagem/diretórios padrão, em ordem de prioridade.
+# ~/ultron-lab é o default (lab local). /mnt/ultron-lab e /media*/run/media*
+# ficam como fallback para o caso de o operador migrar o lab de volta para um
+# pendrive removível.
 _DEFAULT_ROOTS = [
+    Path.home() / "ultron-lab",
     Path("/mnt/ultron-lab"),
     Path("/media"),
     Path("/run/media"),

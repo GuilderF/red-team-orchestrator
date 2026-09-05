@@ -181,6 +181,7 @@ button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
     <select id="model-select" class="tag" title="escolher modelo"></select>
     <span id="think-tag" class="tag" title="clique para alternar o modo pensamento" style="cursor:pointer">PENSAMENTO: ON</span>
     <span id="tor-tag" class="tag" title="rotear todo o tráfego via Tor (torsocks)" style="cursor:pointer">TOR: OFF</span>
+    <span id="autoresume-tag" class="tag" title="retomar automaticamente ao estourar o limite de passos" style="cursor:pointer">AUTO-RETOMAR: OFF</span>
     <span id="state-tag" class="tag">IDLE</span>
     <button id="missions-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--dim)">MISSÕES</button>
     <button id="provision-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--amber)">PROVISIONAR POD</button>
@@ -267,6 +268,7 @@ function populateModels(models,current){
 modelSelect.onchange=()=>{const v=modelSelect.value;addBubble('agent','step','trocando modelo para '+v+'...');post('/api/model',{model:v});};
 const thinkTag=document.getElementById('think-tag');
 const torTag=document.getElementById('tor-tag');
+const autoresumeTag=document.getElementById('autoresume-tag');
 
 let curState='IDLE';
 let curBubble=null;   // bubble de reasoning sendo streamed
@@ -428,6 +430,8 @@ fetch('/api/state').then(r=>r.json()).then(s=>{
   thinkTag.classList.toggle('active',s.thinking);
   torTag.textContent='TOR: '+(s.tor?'ON':'OFF');
   torTag.classList.toggle('active',s.tor);
+  autoresumeTag.textContent='AUTO-RETOMAR: '+(s.auto_resume?'ON':'OFF');
+  autoresumeTag.classList.toggle('active',s.auto_resume);
   setState(s.state);
 });
 thinkTag.onclick=async()=>{
@@ -443,6 +447,14 @@ torTag.onclick=async()=>{
   const j=await r.json();
   torTag.textContent='TOR: '+(j.tor?'ON':'OFF');
   torTag.classList.toggle('active',j.tor);
+  addBubble('agent','step',j.message||'','AGENTE');
+};
+autoresumeTag.onclick=async()=>{
+  const on=autoresumeTag.textContent.endsWith('OFF');
+  const r=await fetch('/api/autoresume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})});
+  const j=await r.json();
+  autoresumeTag.textContent='AUTO-RETOMAR: '+(j.auto_resume?'ON':'OFF');
+  autoresumeTag.classList.toggle('active',j.auto_resume);
   addBubble('agent','step',j.message||'','AGENTE');
 };
 const provBtn=document.getElementById('provision-btn');

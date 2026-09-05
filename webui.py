@@ -106,6 +106,11 @@ class StreamingLLM:
         )
 
 
+def _should_auto_resume(auto_resume: bool, resume_count: int, max_resumes: int) -> bool:
+    """Decide se a missão deve retomar sozinha após estourar max_steps."""
+    return bool(auto_resume) and resume_count < max_resumes
+
+
 class AgentDriver:
     """Constrói o agente e dirige o fluxo do gate, publicando eventos no bus."""
 
@@ -116,6 +121,9 @@ class AgentDriver:
         self.gate = AuthorizationGate()
         self._thinking_mode = True  # modo pensamento: mostra o raciocínio do Qwen3
         self._tor_mode = False  # roteamento via Tor (torsocks) para OPSEC
+        self._auto_resume = bool(cfg.get("orchestrator", {}).get("auto_resume", False))
+        self._max_resumes = int(cfg.get("orchestrator", {}).get("max_resumes", 3))
+        self._resume_count = 0
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._resumable = False
@@ -203,6 +211,12 @@ class AgentDriver:
         self.bus.publish({"type": "tor", "on": self._tor_mode, "text": msg})
         return msg
 
+    def set_auto_resume(self, on: bool) -> str:
+        """Ativa/desativa a retomada automática ao estourar max_steps."""
+        self._auto_resume = on
+        self.bus.publish({"type": "autoresume", "on": self._auto_resume})
+        return f"Auto-retomada {'ATIVADA' if on else 'DESATIVADA'}."
+
     # ------------------------------------------------------------------
     # Eventos -> bus
     # ------------------------------------------------------------------
@@ -249,6 +263,7 @@ class AgentDriver:
             archive_current_findings()  # arquiva a missão anterior na memória
             get_store().clear()
             self._cancel_event.clear()
+            self._resume_count = 0
             self._publish_state()
             threading.Thread(target=self._run, args=(objective,), daemon=True).start()
             return {"state": "RUNNING"}
@@ -370,6 +385,18 @@ class AgentDriver:
             # Missão incompleta: persiste checkpoint e permite retomar.
             self._resumable = True
             save_checkpoint({"objective": objective, **self.orch.checkpoint()})
+            if _should_auto_resume(self._auto_resume, self._resume_count, self._max_resumes):
+                self._resume_count += 1
+                self.bus.publish({
+                    "type": "max_steps",
+                    "steps": result.get("steps", 0),
+                    "auto": True,
+                    "resume": self._resume_count,
+                    "max_resumes": self._max_resumes,
+                })
+                self._publish_state()
+                self._run(self._resume_prompt(), resume=True)  # retoma sozinho
+                return
             self.bus.publish({"type": "max_steps", "steps": result.get("steps", 0)})
             self._publish_state()
             return
@@ -485,6 +512,7 @@ class AgentDriver:
             "remote": self._remote,
             "thinking": self._thinking_mode,
             "tor": self._tor_mode,
+            "auto_resume": self._auto_resume,
             "models": list(self.models.keys()),
             "current_model": self.current_model,
             "resumable": self._resumable,
@@ -611,6 +639,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/tor":
                 msg = driver.set_tor(bool(data.get("on", True)))
                 self._json({"tor": driver._tor_mode, "message": msg})
+            elif self.path == "/api/autoresume":
+                msg = driver.set_auto_resume(bool(data.get("on", True)))
+                self._json({"auto_resume": driver._auto_resume, "message": msg})
             elif self.path == "/api/continue":
                 msg = str(data.get("message", "")).strip()
                 if not msg:

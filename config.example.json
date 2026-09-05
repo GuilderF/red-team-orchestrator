@@ -25,6 +25,8 @@
   },
   "orchestrator": {
     "max_steps": 100,
+    "auto_resume": false,
+    "max_resumes": 3,
     "temperature": 0.2,
     "max_tokens": 8192,
     "prompt_budget_tokens": 12000

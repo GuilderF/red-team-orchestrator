@@ -116,6 +116,44 @@ def _format_nuclei(findings: list[dict], recorded: int) -> str:
     return "\n".join(lines)
 
 
+def run_nuclei(
+    target: str,
+    *,
+    ids: str | None = None,
+    tags: str | None = None,
+    severity: str = "low,medium,high,critical",
+) -> tuple[list[dict] | None, str | None]:
+    """Roda nuclei (-jsonl) e devolve (findings, None) ou (None, erro cru).
+
+    `ids` = templates específicos (ex.: "CVE-2021-23017,CVE-2022-41741");
+    `tags` = filtro por tags. Ambos opcionais. Devolve [] se nenhuma template
+    casou, None+erro se o nuclei não existe/timeout/saída não-JSON.
+    """
+    cmd = [
+        "nuclei", "-u", target, "-severity", severity, "-jsonl", "-nc", "-duc",
+        "-c", "25", "-rl", "150", "-timeout", "10", "-retries", "1",
+    ]
+    if tags:
+        cmd += ["-tags", tags]
+    if ids:
+        cmd += ["-id", ids]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=600)
+    except FileNotFoundError:
+        return None, "ERRO: comando não encontrado: nuclei (instale antes de usar)."
+    except subprocess.TimeoutExpired:
+        return None, "ERRO: timeout (600s) executando nuclei"
+    out = (proc.stdout or "").strip()
+    findings = parse_nuclei_jsonl(out)
+    if findings is None:
+        # Saída não-JSON (aviso/erro): devolve o texto cru + stderr.
+        raw = ((out + "\n" + (proc.stderr or "")).strip()) or "(sem saída)"
+        if len(raw) > MAX_OUTPUT:
+            raw = raw[:MAX_OUTPUT] + f"\n...[truncado, {len(raw) - MAX_OUTPUT} chars restantes]"
+        return None, raw
+    return findings, None
+
+
 def nuclei_tool(args: dict[str, Any]) -> str:
     """Roda nuclei (-jsonl) contra um host/URL e grava os achados na base.
 
@@ -129,28 +167,11 @@ def nuclei_tool(args: dict[str, Any]) -> str:
         return "ERRO: informe o target (host, host:porta ou URL)."
     severity = str(args.get("severity", "")).strip() or "low,medium,high,critical"
     tags = str(args.get("tags", "")).strip()
-    cmd = [
-        "nuclei", "-u", target, "-severity", severity, "-jsonl", "-nc", "-duc",
-        "-c", "25", "-rl", "150", "-timeout", "10", "-retries", "1",
-    ]
-    if tags:
-        cmd += ["-tags", tags]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=600)
-    except FileNotFoundError:
-        return "ERRO: comando não encontrado: nuclei (instale antes de usar)."
-    except subprocess.TimeoutExpired:
-        return "ERRO: timeout (600s) executando nuclei"
-    out = (proc.stdout or "").strip()
-    findings = parse_nuclei_jsonl(out)
-    if findings is None:
-        # Saída não-JSON (aviso/erro): devolve o texto cru + stderr.
-        raw = ((out + "\n" + (proc.stderr or "")).strip()) or "(sem saída)"
-        if len(raw) > MAX_OUTPUT:
-            raw = raw[:MAX_OUTPUT] + f"\n...[truncado, {len(raw) - MAX_OUTPUT} chars restantes]"
-        return raw
-    recorded = record_nuclei_findings(findings)
-    return _format_nuclei(findings, recorded)
+    findings, err = run_nuclei(target, tags=tags, severity=severity)
+    if err:
+        return err
+    recorded = record_nuclei_findings(findings or [])
+    return _format_nuclei(findings or [], recorded)
 
 
 def _format_searchsploit(raw_json: str, query: str) -> str:
@@ -199,6 +220,56 @@ def search_cve_tool(args: dict[str, Any]) -> str:
     return raw[:MAX_OUTPUT] + ("..." if len(raw) > MAX_OUTPUT else "")
 
 
+def _parse_sqlmap(out: str) -> list[tuple[str, str]]:
+    """Extrai (parâmetro, tipo) das injeções que o sqlmap detectou."""
+    low = out.lower()
+    if not ("identified the following injection point" in low or "is vulnerable" in low):
+        return []
+    params = re.findall(r"Parameter:\s*([\w\[\].-]+)", out)
+    types = re.findall(r"Type:\s*([\w /-]+)", out)
+    if not params:
+        return [("?", "injeção SQL")]
+    return [(p, types[i].strip() if i < len(types) else "?") for i, p in enumerate(params)]
+
+
+def sqli_tool(args: dict[str, Any]) -> str:
+    """Roda sqlmap (--batch) contra uma URL e grava as SQLi detectadas na base."""
+    url = str(args.get("url") or "").strip()
+    if not url:
+        return "ERRO: informe 'url' (ex.: 'http://alvo/pagina?id=1')."
+    if not url.startswith(("http://", "https://")):
+        url = "http://" + url
+    level = int(args.get("level", 1) or 1)
+    risk = int(args.get("risk", 1) or 1)
+    cmd = ["sqlmap", "-u", url, "--batch", "--flush-session",
+           "--level", str(level), "--risk", str(risk)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=900)
+    except FileNotFoundError:
+        return "ERRO: comando não encontrado: sqlmap (instale antes de usar)."
+    except subprocess.TimeoutExpired:
+        return "ERRO: timeout (900s) executando sqlmap"
+    out = (proc.stdout or "") + (proc.stderr or "")
+    vulns = _parse_sqlmap(out)
+    if not vulns:
+        return f"sqlmap: nenhuma injeção SQL detectada em {url}."
+    store = get_store()
+    host = extract_host(url)
+    recorded = 0
+    for param, typ in vulns:
+        fid = store.add_finding(
+            host, f"SQL injection em '{param}'",
+            finding_type="sqli", service="http", severity="high",
+            details=f"tipo: {typ}; alvo: {url}", source="sqlmap",
+        )
+        if fid is not None:
+            recorded += 1
+    lines = [f"sqlmap: {len(vulns)} parâmetro(s) injetável(is) — {recorded} gravado(s) na base:"]
+    for param, typ in vulns:
+        lines.append(f"  - parâmetro '{param}' ({typ})")
+    return "\n".join(lines)
+
+
 def build_vuln_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -232,6 +303,29 @@ def build_vuln_tools(registry: ToolRegistry) -> None:
             },
             target_arg="target",
             func=nuclei_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="sqli_scan",
+            description=(
+                "Detecção ATIVA de injeção SQL via sqlmap (--batch) contra uma URL "
+                "com parâmetro (ex.: 'http://alvo/pagina?id=1'). Cobre o vetor de "
+                "injeção SQL que scanners passivos/mapeamento de CVE não pegam. "
+                "Os resultados são gravados automaticamente na base. Ajuste "
+                "'level'/'risk' (padrão 1) para controlar a agressividade."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "URL com parâmetro (ex.: 'http://alvo/pagina?id=1')."},
+                    "level": {"type": "integer", "description": "Nível do sqlmap (1-5, padrão 1)."},
+                    "risk": {"type": "integer", "description": "Risco do sqlmap (1-3, padrão 1)."},
+                },
+                "required": ["url"],
+            },
+            target_arg="url",
+            func=sqli_tool,
         )
     )
     registry.register(

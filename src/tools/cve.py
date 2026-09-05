@@ -16,6 +16,7 @@ from typing import Any
 
 from src.cve_db import query_by_product, query_cve
 from src.tools.registry import Tool, ToolRegistry
+from src.tools.vuln import record_nuclei_findings, run_nuclei
 
 _CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
 
@@ -29,8 +30,10 @@ def _fmt_cve(c: dict) -> str:
     if cvss is not None:
         line += f", {cvss}"
     line += "]"
+    if c.get("range"):
+        line += f" (afeta {c['range']})"
     if c.get("match"):
-        line += f" (match={c['match']})"
+        line += f" match={c['match']}"
     if c.get("description"):
         line += f": {c['description']}"
     return line
@@ -67,6 +70,11 @@ def cve_lookup_tool(args: dict[str, Any]) -> str:
         return f"nenhum CVE encontrado para produto '{product}'{v}."
 
     rows.sort(key=lambda r: (_SEVERITY_ORDER.get(r.get("severity")), -(r.get("cvss") or 0)))
+    # Remove CVEs antigos sem severidade/CVSS quando há suficientes com score
+    # (reduz ruído e foca no que importa).
+    scored = [r for r in rows if r.get("severity") and r.get("cvss")]
+    if len(scored) >= 5:
+        rows = scored
     v = f" v{version}" if version else ""
     return f"{len(rows)} CVE(s) candidato(s) para '{product}'{v}:\n" + "\n".join(_fmt_cve(r) for r in rows)
 
@@ -191,6 +199,67 @@ def draft_exploit_tool(args: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def confirm_cve_tool(args: dict[str, Any]) -> str:
+    """Confirma UMA CVE específica num alvo via nuclei (-id) e grava o achado."""
+    cve = str(args.get("cve") or "").strip().upper()
+    target = str(args.get("target") or "").strip()
+    if not cve:
+        return "ERRO: informe 'cve' (ex.: 'CVE-2021-23017')."
+    if not target:
+        return "ERRO: informe 'target' (host/URL)."
+    if not _CVE_RE.fullmatch(cve):
+        return f"ERRO: '{cve}' não é um CVE-ID válido."
+    findings, err = run_nuclei(target, ids=cve)
+    if err:
+        return err
+    if not findings:
+        return f"{cve}: NÃO confirmado — nuclei não tem template para este CVE ou não casou no alvo."
+    recorded = record_nuclei_findings(findings)
+    lines = [f"{cve}: CONFIRMADO — {len(findings)} achado(s), {recorded} gravado(s) na base:"]
+    for f in findings:
+        lines.append(f"  - [{f['severity'].upper()}] {f['name'] or f['template_id']} :: {f['matched_at']}")
+    return "\n".join(lines)
+
+
+def version_cve_scan_tool(args: dict[str, Any]) -> str:
+    """Versão+produto -> CVEs candidatos -> confirmação via nuclei, em 1 chamada."""
+    target = str(args.get("target") or "").strip()
+    product = str(args.get("product") or "").strip()
+    version = str(args.get("version") or "").strip() or None
+    limit = int(args.get("limit", 15) or 15)
+    if not target:
+        return "ERRO: informe 'target' (host/URL)."
+    if not product:
+        return "ERRO: informe 'product' (ex.: 'mysql', 'nginx')."
+    try:
+        rows = query_by_product(product, version)
+    except FileNotFoundError as e:
+        return f"ERRO: {e}"
+    if not rows:
+        v = f" v{version}" if version else ""
+        return f"Nenhum CVE candidato para '{product}'{v} na base — nada a confirmar."
+    rows.sort(key=lambda r: (_SEVERITY_ORDER.get(r.get("severity")), -(r.get("cvss") or 0)))
+    top = rows[:limit]
+    ids = ",".join(r["cve_id"] for r in top)
+    findings, err = run_nuclei(target, ids=ids)
+    confirmed = {f.get("cve") for f in (findings or []) if f.get("cve")}
+    recorded = record_nuclei_findings(findings) if findings else 0
+    v = f" v{version}" if version else ""
+    lines = [f"{len(rows)} CVE(s) candidato(s) para '{product}'{v}; testei {len(top)} via nuclei no alvo:"]
+    for r in top:
+        sev = r.get("severity") or "-"
+        tag = "CONFIRMADO" if r["cve_id"] in confirmed else "candidato"
+        rng = f" afeta {r['range']}" if r.get("range") else ""
+        lines.append(f"  - [{tag}] {r['cve_id']} [{sev}]{rng}: {r.get('description', '')[:70]}")
+    lines.append(
+        f"{recorded} achado(s) CONFIRMADO(s) gravado(s) na base. Os 'candidato' "
+        f"podem ser aplicáveis mas não têm template nuclei para confirmar."
+    )
+    if err:
+        lines.append(f"(confirmação via nuclei indisponível: {err})")
+    return "\n".join(lines)
+
+
 def build_cve_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -213,6 +282,50 @@ def build_cve_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=cve_lookup_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="confirm_cve",
+            description=(
+                "Confirma UMA CVE específica num alvo rodando nuclei com a template "
+                "dessa CVE (-id). Devolve CONFIRMADO/NÃO confirmado e grava o achado "
+                "na base se confirmar. Use para validar um CVE candidato do cve_lookup."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "cve": {"type": "string", "description": "CVE-ID (ex.: 'CVE-2021-23017')."},
+                    "target": {"type": "string", "description": "Host/URL do alvo."},
+                },
+                "required": ["cve", "target"],
+            },
+            target_arg="target",
+            func=confirm_cve_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="version_cve_scan",
+            description=(
+                "Dado produto+versão de um serviço (ex.: do nmap -sV), lista os CVEs "
+                "conhecidos da base local E os CONFIRMA no alvo via nuclei (-id) numa "
+                "única chamada. Use DEPOIS de detectar a versão para associar e "
+                "confirmar vulnerabilidades conhecidas de forma determinística. "
+                "Candidatos sem template nuclei ficam marcados como 'candidato'."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Host/URL do alvo."},
+                    "product": {"type": "string", "description": "Produto/serviço (ex.: 'mysql')."},
+                    "version": {"type": "string", "description": "Versão (ex.: '5.7.42'). Opcional."},
+                    "limit": {"type": "integer", "description": "Máx. de CVEs a testar via nuclei (padrão 15)."},
+                },
+                "required": ["target", "product"],
+            },
+            target_arg="target",
+            func=version_cve_scan_tool,
         )
     )
     registry.register(

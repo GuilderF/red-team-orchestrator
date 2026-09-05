@@ -4,7 +4,13 @@ import unittest
 from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.tools.cve import build_cve_tools, cve_lookup_tool, lookup_exploit_tool
+from src.tools.cve import (
+    build_cve_tools,
+    confirm_cve_tool,
+    cve_lookup_tool,
+    lookup_exploit_tool,
+    version_cve_scan_tool,
+)
 from src.tools.registry import ToolRegistry
 
 
@@ -49,6 +55,16 @@ class TestCveLookupTool(unittest.TestCase):
             out = cve_lookup_tool({"product": "nginx"})
         self.assertIn("ERRO", out)
 
+    def test_filters_null_severity_when_scored(self):
+        rows = [{"cve_id": f"CVE-2024-{i:04d}", "severity": "HIGH", "cvss": 7.0,
+                 "description": "x", "match": "exact", "range": ""} for i in range(6)]
+        rows.append({"cve_id": "CVE-1999-0001", "severity": None, "cvss": None,
+                     "description": "antigo", "match": "exact", "range": ""})
+        with mock.patch("src.tools.cve.query_by_product", return_value=rows):
+            out = cve_lookup_tool({"product": "nginx"})
+        self.assertIn("6 CVE(s)", out)
+        self.assertNotIn("CVE-1999-0001", out)
+
 
 class TestLookupExploitTool(unittest.TestCase):
     def test_lists_edb_and_path(self):
@@ -88,6 +104,61 @@ class TestCveToolsRegistered(unittest.TestCase):
         build_cve_tools(reg)
         self.assertIn("cve_lookup", reg.names())
         self.assertIn("lookup_exploit", reg.names())
+        self.assertIn("confirm_cve", reg.names())
+        self.assertIn("version_cve_scan", reg.names())
+
+
+class TestConfirmCve(unittest.TestCase):
+    def _findings(self):
+        return [{"template_id": "CVE-2021-23017", "name": "nginx resolver",
+                 "severity": "high", "cve": "CVE-2021-23017", "host": "1.2.3.4",
+                 "matched_at": "http://1.2.3.4/"}]
+
+    def test_confirmed(self):
+        with mock.patch("src.tools.cve.run_nuclei", return_value=(self._findings(), None)), \
+             mock.patch("src.tools.cve.record_nuclei_findings", return_value=1):
+            out = confirm_cve_tool({"cve": "CVE-2021-23017", "target": "1.2.3.4"})
+        self.assertIn("CONFIRMADO", out)
+
+    def test_not_confirmed(self):
+        with mock.patch("src.tools.cve.run_nuclei", return_value=([], None)):
+            out = confirm_cve_tool({"cve": "CVE-2021-23017", "target": "1.2.3.4"})
+        self.assertIn("NÃO confirmado", out)
+
+    def test_invalid_cve(self):
+        out = confirm_cve_tool({"cve": "abc", "target": "1.2.3.4"})
+        self.assertIn("CVE-ID", out)
+
+    def test_missing_args(self):
+        self.assertIn("informe", confirm_cve_tool({}))
+
+
+class TestVersionCveScan(unittest.TestCase):
+    def test_lists_and_confirms(self):
+        rows = [
+            {"cve_id": "CVE-2024-0001", "severity": "CRITICAL", "cvss": 9.8,
+             "description": "x", "match": "exact", "range": "1.18.0"},
+            {"cve_id": "CVE-2024-0002", "severity": "HIGH", "cvss": 7.5,
+             "description": "y", "match": "range", "range": "< 1.18.0"},
+        ]
+        findings = [{"cve": "CVE-2024-0001", "name": "x", "severity": "critical",
+                     "template_id": "CVE-2024-0001", "host": "1.2.3.4", "matched_at": "u"}]
+        with mock.patch("src.tools.cve.query_by_product", return_value=rows), \
+             mock.patch("src.tools.cve.run_nuclei", return_value=(findings, None)), \
+             mock.patch("src.tools.cve.record_nuclei_findings", return_value=1):
+            out = version_cve_scan_tool({"target": "1.2.3.4", "product": "nginx", "version": "1.18.0"})
+        self.assertIn("2 CVE(s)", out)
+        self.assertIn("CONFIRMADO", out)
+        self.assertIn("candidato", out)
+        self.assertIn("afeta", out)
+
+    def test_no_candidates(self):
+        with mock.patch("src.tools.cve.query_by_product", return_value=[]):
+            out = version_cve_scan_tool({"target": "1.2.3.4", "product": "naoexiste"})
+        self.assertIn("Nenhum CVE", out)
+
+    def test_missing_args(self):
+        self.assertIn("informe", version_cve_scan_tool({}))
 
 
 if __name__ == "__main__":

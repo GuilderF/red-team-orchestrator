@@ -203,6 +203,22 @@ def _quality(ver, si, se, ei, ee) -> str:
     return "product"
 
 
+def _range_str(ver, si, se, ei, ee) -> str:
+    """Devolve uma descrição legível da faixa/versão afetada desta CPE."""
+    if ver not in _WILDCARD:
+        return ver
+    parts = []
+    if si:
+        parts.append(f">= {si}")
+    if se:
+        parts.append(f"> {se}")
+    if ei:
+        parts.append(f"<= {ei}")
+    if ee:
+        parts.append(f"< {ee}")
+    return " ".join(parts) if parts else "*"
+
+
 def query_by_product(product: str, version: str | None = None,
                      db_path: Path | str | None = None, limit: int = 50) -> list[dict]:
     """Devolve CVEs candidatos para produto (+ versão opcional).
@@ -240,7 +256,7 @@ def query_by_product(product: str, version: str | None = None,
         q = _quality(ver, si, se, ei, ee)
         cur = best.get(cve_id)
         if cur is None or order[q] < order[cur["match"]]:
-            best[cve_id] = {"match": q}
+            best[cve_id] = {"match": q, "range": _range_str(ver, si, se, ei, ee)}
 
     if not best:
         return []
@@ -266,5 +282,6 @@ def query_by_product(product: str, version: str | None = None,
             "cvss": cvss,
             "description": (desc or "")[:300],
             "match": best[cve_id]["match"],
+            "range": best[cve_id].get("range", ""),
         })
     return out

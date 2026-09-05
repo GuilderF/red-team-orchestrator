@@ -10,11 +10,14 @@ from src.findings import init_store
 from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
 from src.tools.vuln import (
+    _parse_sqlmap,
     build_vuln_tools,
     nuclei_tool,
     parse_nuclei_jsonl,
     record_nuclei_findings,
+    run_nuclei,
     search_cve_tool,
+    sqli_tool,
 )
 
 
@@ -113,6 +116,7 @@ class TestVulnToolsRegistered(unittest.TestCase):
         build_vuln_tools(reg)
         self.assertIn("nuclei_scan", reg.names())
         self.assertIn("search_cve", reg.names())
+        self.assertIn("sqli_scan", reg.names())
 
 
 class TestNucleiParser(unittest.TestCase):
@@ -173,6 +177,53 @@ class TestNucleiRecording(unittest.TestCase):
         self.assertIn("1 achado", out)
         self.assertIn("HIGH", out)
         self.assertEqual(self.store.count(), 1)
+
+
+class TestRunNuclei(unittest.TestCase):
+    def test_ids_flag(self):
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run("")) as m:
+            run_nuclei("1.2.3.4", ids="CVE-2021-23017,CVE-2022-41741")
+        cmd = m.call_args[0][0]
+        self.assertIn("-id", cmd)
+        self.assertIn("CVE-2021-23017,CVE-2022-41741", cmd)
+
+    def test_not_found(self):
+        with mock.patch("src.tools.vuln.subprocess.run", side_effect=FileNotFoundError):
+            findings, err = run_nuclei("1.2.3.4")
+        self.assertIsNone(findings)
+        self.assertIsNotNone(err)
+        self.assertIn("não encontrado", err)
+
+
+class TestSqli(unittest.TestCase):
+    def test_parse_vulnerable(self):
+        out = ("sqlmap identified the following injection point(s):\n"
+               "Parameter: id (GET)\n    Type: boolean-based blind\n"
+               "Parameter: q (POST)\n    Type: UNION query\n")
+        self.assertEqual([p for p, _ in _parse_sqlmap(out)], ["id", "q"])
+
+    def test_parse_clean(self):
+        self.assertEqual(_parse_sqlmap("all tested parameters do not appear to be injectable"), [])
+
+    def test_records_finding(self):
+        out = ("sqlmap identified the following injection point(s):\n"
+               "Parameter: id (GET)\n    Type: boolean-based blind\n")
+        store = mock.Mock()
+        store.add_finding.return_value = 1
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run(out)), \
+             mock.patch("src.tools.vuln.get_store", return_value=store):
+            res = sqli_tool({"url": "http://ex.com/p?id=1"})
+        self.assertIn("injetável", res)
+        self.assertIn("id", res)
+        store.add_finding.assert_called()
+
+    def test_clean(self):
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run("nothing injectable")):
+            res = sqli_tool({"url": "http://ex.com/p?id=1"})
+        self.assertIn("nenhuma injeção", res)
+
+    def test_missing_url(self):
+        self.assertIn("informe", sqli_tool({}))
 
 
 if __name__ == "__main__":

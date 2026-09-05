@@ -111,6 +111,12 @@ class TestCveDb(unittest.TestCase):
             self.assertEqual([r["cve_id"] for r in rows], ["CVE-2024-0001"])
             self.assertEqual(rows[0]["match"], "exact")
 
+    def test_query_returns_range(self):
+        with tempfile.TemporaryDirectory() as d:
+            db, _ = self._build(d)
+            self.assertEqual(query_by_product("nginx", "1.17.0", db)[0]["range"], "< 1.18.0")
+            self.assertEqual(query_by_product("nginx", "1.18.0", db)[0]["range"], "1.18.0")
+
     def test_no_results(self):
         with tempfile.TemporaryDirectory() as d:
             db, _ = self._build(d)

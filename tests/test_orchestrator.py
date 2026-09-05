@@ -294,5 +294,27 @@ class TestReActLoop(unittest.TestCase):
                 self.assertIn("tool_calls", orch.history[i - 1])
 
 
+class TestDigestMsg(unittest.TestCase):
+    def test_includes_tool_args(self):
+        # Regressão anti-loop: o resumo (que substitui o contexto podado) deve
+        # registrar os ARGUMENTOS da tool, não só o nome — senão o modelo esquece
+        # O QUE já testou e repete.
+        orch = Orchestrator(None, ToolRegistry(_armed_gate()), "sys")
+        m = {"role": "assistant", "tool_calls": [
+            _tool_call(1, "disassemble", '{"path": "targets/x/nginx", "target": "ngx_unix_recv"}')
+        ]}
+        d = orch._digest_msg(m)
+        self.assertIn("disassemble", d)
+        self.assertIn("ngx_unix_recv", d)
+        self.assertIn("target=", d)
+
+    def test_tool_result_digest(self):
+        orch = Orchestrator(None, ToolRegistry(_armed_gate()), "sys")
+        m = {"role": "tool", "name": "bin_info", "content": "ELF 64-bit PIE"}
+        d = orch._digest_msg(m)
+        self.assertIn("bin_info", d)
+        self.assertIn("ELF 64-bit PIE", d)
+
+
 if __name__ == "__main__":
     unittest.main()

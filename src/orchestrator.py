@@ -119,19 +119,41 @@ class Orchestrator:
     def _summary_tokens(self) -> int:
         return max(1, len(self._summary) // 3)
 
+    @staticmethod
+    def _compact_args(args: dict) -> str:
+        if not args:
+            return ""
+        parts = []
+        for k, v in args.items():
+            s = json.dumps(v, ensure_ascii=False)
+            if len(s) > 48:
+                s = s[:45] + "..."
+            parts.append(f"{k}={s}")
+        return "(" + ", ".join(parts) + ")"
+
     def _digest_msg(self, m: dict[str, Any]) -> str:
         role = m.get("role")
         if role == "assistant":
             tcs = m.get("tool_calls") or []
             if tcs:
-                names = [tc.get("function", {}).get("name", "?") for tc in tcs]
-                return "chamou tool: " + ", ".join(names)
+                descs = []
+                for tc in tcs:
+                    fn = tc.get("function", {})
+                    name = fn.get("name", "?")
+                    raw = fn.get("arguments") or "{}"
+                    if isinstance(raw, str):
+                        try:
+                            raw = json.loads(raw)
+                        except json.JSONDecodeError:
+                            raw = {}
+                    descs.append(name + self._compact_args(raw))
+                return "chamou tool: " + "; ".join(descs)
             c = (m.get("content") or "").strip()
             return c[:140] if c else ""
         if role == "tool":
             name = m.get("name", "tool")
             c = (m.get("content") or "").strip()
-            return f"resultado de {name}: {c[:160]}"
+            return f"resultado de {name}: {c[:300]}"
         if role == "user":
             c = (m.get("content") or "").strip()
             return c[:140] if c else ""

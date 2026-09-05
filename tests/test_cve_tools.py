@@ -5,9 +5,11 @@ from unittest import mock
 
 from src.gate import AuthorizationGate
 from src.tools.cve import (
+    _edb_path,
     build_cve_tools,
     confirm_cve_tool,
     cve_lookup_tool,
+    fetch_exploit_tool,
     lookup_exploit_tool,
     version_cve_scan_tool,
 )
@@ -159,6 +161,55 @@ class TestVersionCveScan(unittest.TestCase):
 
     def test_missing_args(self):
         self.assertIn("informe", version_cve_scan_tool({}))
+
+
+class TestEdbPath(unittest.TestCase):
+    def test_found(self):
+        proc = mock.Mock(stdout="/usr/share/exploitdb/exploits/unix/remote/49757.py\n", stderr="")
+        with mock.patch("src.tools.cve.os.path.isdir", return_value=True), \
+             mock.patch("src.tools.cve.subprocess.run", return_value=proc):
+            self.assertEqual(_edb_path("49757"),
+                             "/usr/share/exploitdb/exploits/unix/remote/49757.py")
+
+    def test_not_found(self):
+        proc = mock.Mock(stdout="", stderr="")
+        with mock.patch("src.tools.cve.os.path.isdir", return_value=True), \
+             mock.patch("src.tools.cve.subprocess.run", return_value=proc):
+            self.assertIsNone(_edb_path("999999"))
+
+
+class TestFetchExploit(unittest.TestCase):
+    def test_by_edb(self):
+        src = "#!/usr/bin/python\nprint('backdoor')\n"
+        with mock.patch("src.tools.cve._edb_path", return_value="/tmp/49757.py"), \
+             mock.patch("builtins.open", mock.mock_open(read_data=src)):
+            out = fetch_exploit_tool({"edb_id": "49757"})
+        self.assertIn("backdoor", out)
+
+    def test_by_cve(self):
+        rows = [{"EDB-ID": "49757", "Title": "x", "Type": "remote", "Platform": "unix",
+                 "Path": "/tmp/49757.py"}]
+        with mock.patch("src.tools.cve._searchsploit_for_cve", return_value=(rows, None)), \
+             mock.patch("builtins.open", mock.mock_open(read_data="print('x')\n")):
+            out = fetch_exploit_tool({"cve": "CVE-2011-2523"})
+        self.assertIn("print('x')", out)
+
+    def test_missing(self):
+        with mock.patch("src.tools.cve._edb_path", return_value=None):
+            self.assertIn("não encontrado", fetch_exploit_tool({"edb_id": "1"}))
+
+    def test_missing_args(self):
+        self.assertIn("informe", fetch_exploit_tool({}))
+
+
+class TestLookupExploitFunctional(unittest.TestCase):
+    def test_mentions_fetch(self):
+        rows = [{"EDB-ID": "49757", "Title": "vsftpd backdoor", "Type": "remote",
+                 "Platform": "unix", "Path": "/tmp/49757.py"}]
+        with mock.patch("src.tools.cve._searchsploit_for_cve", return_value=(rows, None)):
+            out = lookup_exploit_tool({"cve": "CVE-2011-2523"})
+        self.assertIn("fetch_exploit", out)
+        self.assertIn("49757", out)
 
 
 if __name__ == "__main__":

@@ -71,9 +71,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     local E já os CONFIRMA no alvo via nuclei (-id) numa ÚNICA chamada, gravando os
     confirmados na base. Para validar um CVE específico (ex.: um candidato do
     cve_lookup), use confirm_cve(cve, target). Para CADA CVE relevante, chame
-    lookup_exploit para checar exploits PÚBLICOS (Exploit-DB/Metasploit) e reporte
-    o caminho do arquivo. Se não houver exploit público e o objetivo pedir
-    desenvolvimento, chame draft_exploit para reunir contexto e escreva um PoC
+    lookup_exploit para checar exploits PÚBLICOS (Exploit-DB/Metasploit) e reporte o
+    caminho do arquivo. Se houver exploit público, use fetch_exploit(edb_id) para
+    ESPELHAR e LER o fonte. Se não houver exploit público e o objetivo pedir desenvolvimento,
+    chame draft_exploit para reunir contexto e escreva um PoC
     comentado em ~/.redteam/exploits/<CVE>.py via run_command (heredoc), SEM
     executá-lo — a execução fica para revisão/adaptação manual do operador.
 14. METASPLOIT: use msf_search PRIMEIRO para obter o caminho EXATO do módulo (nunca

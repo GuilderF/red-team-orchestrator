@@ -94,6 +94,28 @@ def _searchsploit_for_cve(cve: str):
     return data.get("RESULTS_EXPLOIT") or [], None
 
 
+_EXPLOITDB_BASE = "/usr/share/exploitdb/exploits"
+
+
+def _edb_path(edb_id: str) -> str | None:
+    """Caminho absoluto do exploit no Exploit-DB local (via EDB-ID), ou None.
+
+    Usa `find` na base local (o `searchsploit -p` trava tentando copiar pro
+    clipboard). O arquivo tem o EDB-ID como nome (ex.: 49757.py).
+    """
+    if not os.path.isdir(_EXPLOITDB_BASE):
+        return None
+    try:
+        proc = subprocess.run(
+            ["find", _EXPLOITDB_BASE, "-name", f"{edb_id}.*"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    out = (proc.stdout or "").strip()
+    return out.splitlines()[0] if out else None
+
+
 def _msf_search(cve: str) -> str:
     num = cve.upper().replace("CVE-", "")
     cmd = ["msfconsole", "-q", "-x", f"search cve:{num} type:exploit; exit"]
@@ -134,6 +156,8 @@ def lookup_exploit_tool(args: dict[str, Any]) -> str:
             path = (r.get("Path") or "").strip()
             if path:
                 lines.append(f"      arquivo local: {path}")
+            if edb:
+                lines.append(f"      → use fetch_exploit(edb_id=\"{edb}\") para ler/espelhar o fonte")
     if include_msf:
         lines.append("  Metasploit:")
         lines.append(_msf_search(cve))
@@ -141,6 +165,45 @@ def lookup_exploit_tool(args: dict[str, Any]) -> str:
 
 
 _EXPLOIT_DIR = os.path.expanduser("~/.redteam/exploits")
+
+
+def fetch_exploit_tool(args: dict[str, Any]) -> str:
+    """Espelha e devolve o fonte de um exploit público (Exploit-DB local).
+
+    Aceita 'edb_id' ou 'cve' (resolve para o 1º EDB-ID). Espelha o arquivo para
+    ~/.redteam/exploits/ e devolve o fonte para o modelo ler/adaptar. NÃO executa.
+    """
+    edb = str(args.get("edb_id") or "").strip()
+    cve = str(args.get("cve") or "").strip()
+    if not edb and cve:
+        results, err = _searchsploit_for_cve(cve)
+        if err:
+            return err
+        if not results:
+            return f"{cve}: nenhum exploit no Exploit-DB."
+        first = results[0]
+        edb = (first.get("EDB-ID") or "").strip()
+        path = (first.get("Path") or "").strip() or _edb_path(edb)
+    elif edb:
+        path = _edb_path(edb)
+    else:
+        return "ERRO: informe 'edb_id' ou 'cve'."
+    if not path:
+        return f"EDB {edb}: arquivo não encontrado no Exploit-DB local."
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            src = f.read()
+    except OSError as e:
+        return f"ERRO: não li o arquivo {path}: {e}"
+    os.makedirs(_EXPLOIT_DIR, exist_ok=True)
+    dest = os.path.join(_EXPLOIT_DIR, f"edb{edb}_{os.path.basename(path)}")
+    try:
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(src)
+    except OSError:
+        dest = "(falha ao espelhar)"
+    head = src[:6000]
+    return f"Exploit EDB {edb} espelhado em {dest} ({len(src)} chars). Fonte:\n{head}"
 
 
 def draft_exploit_tool(args: dict[str, Any]) -> str:
@@ -347,6 +410,26 @@ def build_cve_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=lookup_exploit_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="fetch_exploit",
+            description=(
+                "Espelha e devolve o FONTE de um exploit público do Exploit-DB local. "
+                "Aceita 'edb_id' ou 'cve' (resolve para o 1º EDB-ID). Copia o arquivo "
+                "para ~/.redteam/exploits/ e devolve o código para o modelo ler/adaptar. "
+                "NÃO executa nada."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "edb_id": {"type": "string", "description": "EDB-ID do exploit (ex.: '49757')."},
+                    "cve": {"type": "string", "description": "CVE-ID (ex.: 'CVE-2011-2523'). Alternativa ao edb_id."},
+                },
+            },
+            target_arg=None,
+            func=fetch_exploit_tool,
         )
     )
     registry.register(

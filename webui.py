@@ -45,6 +45,7 @@ from src.tools.msf import build_msf_tools
 from src.tools.vuln import build_vuln_tools
 from src.tools.evidence import build_evidence_tools
 from src.tools.plan import build_plan_tools
+from src.tools.post import build_post_tools
 from src.memory import archive_current_findings, build_memory_tools
 from src.worker import Worker, build_worker_tools
 from src.lab import find_lab
@@ -145,6 +146,7 @@ class AgentDriver:
         build_batch_tools(registry)
         build_evidence_tools(registry)
         build_plan_tools(registry)
+        build_post_tools(registry)
         build_memory_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)

@@ -51,6 +51,7 @@ class Orchestrator:
         self._tools_tokens = 0
         self.history: list[dict[str, Any]] = []
         self._summary = ""
+        self._seen_calls: dict[str, tuple[int, str]] = {}
 
     def _emit(self, event: str, detail: str = "") -> None:
         if self.progress:
@@ -82,6 +83,13 @@ class Orchestrator:
     def _estimate_tokens(self) -> int:
         """Estimativa de tokens do histórico."""
         return self._estimate_obj_tokens(self.history)
+
+    def _call_key(self, name: str, args: dict) -> str:
+        """Chave canônica de uma tool call (nome + args) para detectar repetição."""
+        try:
+            return name + ":" + json.dumps(args, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError):
+            return name + ":" + repr(args)
 
     def _trim_history(self) -> None:
         """Janela deslizante + sumarização do contexto descartado.
@@ -303,8 +311,20 @@ class Orchestrator:
                             except json.JSONDecodeError:
                                 args = {}
                         self._emit("tool_call", f"{name} {json.dumps(args, ensure_ascii=False)}")
-                        # dispatch() impõe o gate; GateError propaga (bloqueio).
-                        observation = self.registry.dispatch(name, args)
+                        # Guarda anti-repetição: a mesma chamada (tool+args) executa
+                        # UMA vez; repetir vira aviso com o resultado anterior.
+                        key = self._call_key(name, args)
+                        if key in self._seen_calls:
+                            prev_step, prev_out = self._seen_calls[key]
+                            observation = (
+                                f"⚠️ [REPETIÇÃO] você já executou '{name}' com estes argumentos "
+                                f"no passo {prev_step}. NÃO repita — prossiga para o próximo passo. "
+                                f"Resultado anterior (resumido): {prev_out[:400]}"
+                            )
+                        else:
+                            # dispatch() impõe o gate; GateError propaga (bloqueio).
+                            observation = self.registry.dispatch(name, args)
+                            self._seen_calls[key] = (steps, observation)
                         self._emit("tool_result", observation)
                         step_calls.append({"name": name, "arguments": args})
                         step_results.append({"name": name, "output": observation})

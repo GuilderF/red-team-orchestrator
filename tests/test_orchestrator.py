@@ -93,6 +93,46 @@ class TestReActLoop(unittest.TestCase):
         result = orch.run("loop infinito", gate)
         self.assertEqual(result["steps"], 3)
 
+    def test_repetition_guard_skips_duplicate_call(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        calls = []
+        registry.register(
+            Tool(name="nmap_scan", description="s", parameters={},
+                 func=lambda a: calls.append(a) or "portas: 22,80")
+        )
+        # LLM que pede a MESMA tool (mesmos args) duas vezes seguidas, depois DONE.
+        llm = ScriptedLLM([
+            {"content": "", "tool_calls": [_tool_call(1, "nmap_scan", '{"target":"127.0.0.1"}')]},
+            {"content": "", "tool_calls": [_tool_call(2, "nmap_scan", '{"target":"127.0.0.1"}')]},
+            {"content": "DONE", "tool_calls": []},
+        ])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertEqual(len(calls), 1)  # a tool executou UMA vez
+        tool_msgs = [m for m in orch.history if m.get("role") == "tool"]
+        self.assertTrue(any("REPETIÇÃO" in (m.get("content") or "") for m in tool_msgs))
+
+    def test_repetition_guard_allows_different_args(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        calls = []
+        registry.register(
+            Tool(name="nmap_scan", description="s", parameters={},
+                 func=lambda a: calls.append(a) or "ok")
+        )
+        # MESMA tool, MAS argumentos diferentes -> deve executar as duas vezes.
+        llm = ScriptedLLM([
+            {"content": "", "tool_calls": [_tool_call(1, "nmap_scan", '{"target":"1.1.1.1"}')]},
+            {"content": "", "tool_calls": [_tool_call(2, "nmap_scan", '{"target":"2.2.2.2"}')]},
+            {"content": "DONE", "tool_calls": []},
+        ])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertEqual(len(calls), 2)  # args diferentes -> 2 execuções
+
     def test_final_answer_without_tool_calls_ends_immediately(self):
         gate = _armed_gate()
         registry = ToolRegistry(gate)

@@ -2,6 +2,7 @@
 
 import threading
 import unittest
+from unittest import mock
 
 from src.gate import AuthorizationGate
 from src.llm import LLMError
@@ -303,6 +304,26 @@ class TestReActLoop(unittest.TestCase):
         result = orch.run("objetivo", gate)
         self.assertEqual(result["final"], "DONE")
         self.assertGreater(llm.calls, 3)  # tentou além do limite normal de 3
+
+    def test_chat_retries_transient_connection_error(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+
+        class FlakyNetLLM:
+            def __init__(self):
+                self.calls = 0
+            def chat_completion(self, messages, tools=None, **kw):
+                self.calls += 1
+                if self.calls == 1:
+                    raise LLMError("Erro de conexão: [Errno 104] Connection reset by peer")
+                return {"content": "DONE", "tool_calls": []}
+
+        llm = FlakyNetLLM()
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        with mock.patch("src.orchestrator.time.sleep"):
+            result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertEqual(llm.calls, 2)
 
     def test_does_not_retry_unrelated_error(self):
         # Erros que NÃO são de parse de JSON devem propagar (sem retry).

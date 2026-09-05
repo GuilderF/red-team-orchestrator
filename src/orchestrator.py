@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from typing import Any, Callable, Protocol
 
 from src.gate import AuthorizationGate, GateError
@@ -232,8 +233,20 @@ class Orchestrator:
         "multi-linha; prefira comandos curtos de uma linha com ';'."
     )
 
+    @staticmethod
+    def _is_transient(msg: str) -> bool:
+        """True se o erro é transitório de rede/servidor (vale a pena retry)."""
+        m = msg.lower()
+        return (
+            "erro de conexão" in m
+            or "reset" in m
+            or "timed out" in m
+            or "timeout" in m
+            or "http 5" in m
+        )
+
     def _chat(self, tools: list[dict[str, Any]]):
-        """chat_completion com retry quando o servidor rejeita tool args malformados."""
+        """chat_completion com retry em JSON malformado e erro transiente de rede."""
         for _ in range(3):
             try:
                 return self.llm.chat_completion(
@@ -241,9 +254,12 @@ class Orchestrator:
                 )
             except LLMError as e:
                 msg = str(e).lower()
-                if "parse tool call" not in msg and "json" not in msg:
+                if "parse tool call" in msg or "json" in msg:
+                    self.history.append({"role": "user", "content": self._TOOL_JSON_HINT})
+                elif self._is_transient(msg):
+                    time.sleep(2)  # reset/timeout/5xx: espera o proxy recuperar
+                else:
                     raise
-                self.history.append({"role": "user", "content": self._TOOL_JSON_HINT})
         # Poda o contexto (overflow/truncação costuma ser a causa do JSON inválido)
         # e tenta uma última vez com tool calls antes de desistir.
         self._trim_history()
@@ -253,7 +269,7 @@ class Orchestrator:
             )
         except LLMError as e:
             msg = str(e).lower()
-            if "parse tool call" not in msg and "json" not in msg:
+            if "parse tool call" not in msg and "json" not in msg and not self._is_transient(msg):
                 raise
         # Última cartada: pede a resposta final SEM tools — não mata a missão.
         self.history.append({

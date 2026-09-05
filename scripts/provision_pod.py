@@ -153,6 +153,8 @@ BIN="/workspace/llama.cpp/build/bin/llama-server"
 LOG="/tmp/server8888.log"
 PORT=8888
 CTX=32768
+REASONING_BUDGET="${REASONING_BUDGET:-%(reasoning_budget)s}"
+REASONING_BUDGET_MSG="%(reasoning_budget_msg)s"
 
 pkill -f jupyter-lab 2>/dev/null
 pkill -f llama-server 2>/dev/null
@@ -164,6 +166,8 @@ nohup "$BIN" \\
   --api-key "$API_KEY" \\
   -ngl 99 \\
   -c "$CTX" \\
+  --reasoning-budget "$REASONING_BUDGET" \\
+  --reasoning-budget-message "$REASONING_BUDGET_MSG" \\
   --cache-type-k q8_0 --cache-type-v q8_0 \\
   > "$LOG" 2>&1 &
 
@@ -172,7 +176,8 @@ echo "started: $MODEL port $PORT (log $LOG)"
 
 
 def provision(ssh_user: str, model_url: str, model_file: str,
-              arch: str, model_bytes: int, api_key: str, model_id: str) -> None:
+              arch: str, model_bytes: int, api_key: str, model_id: str,
+              reasoning_budget: int = 1024) -> None:
     pod_id = pod_id_from(ssh_user)
     proxy = proxy_url(pod_id)
     hf = read_hf_token()
@@ -229,7 +234,12 @@ def provision(ssh_user: str, model_url: str, model_file: str,
 
     # 4) escrever start.sh
     log("[4/6] escrevendo start.sh ...")
-    sh = START_SH % {"model_file": model_file, "api_key": api_key}
+    sh = START_SH % {
+        "model_file": model_file,
+        "api_key": api_key,
+        "reasoning_budget": reasoning_budget,
+        "reasoning_budget_msg": "Stop thinking now; provide your tool call or final answer immediately.",
+    }
     b64 = remote_b64(sh)
     ssh_run(ssh_user, f"echo {b64} | base64 -d > /workspace/start.sh; chmod +x /workspace/start.sh; echo OK")
 
@@ -247,12 +257,12 @@ def provision(ssh_user: str, model_url: str, model_file: str,
     else:
         log("      ATENÇÃO: modelo ainda não respondeu (pode estar carregando na VRAM).")
 
-    update_config(pod_id, ssh_user, proxy, api_key, model_file, model_id)
+    update_config(pod_id, ssh_user, proxy, api_key, model_file, model_id, reasoning_budget)
     log("PRONTO. Pode usar o orquestrador/webui normalmente.")
 
 
 def update_config(pod_id: str, ssh_user: str, proxy: str, api_key: str,
-                  model_file: str, model_id: str) -> None:
+                  model_file: str, model_id: str, reasoning_budget: int = 1024) -> None:
     cfg_path = PROJECT / "config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     cfg.setdefault("pod", {})["id"] = pod_id
@@ -260,6 +270,7 @@ def update_config(pod_id: str, ssh_user: str, proxy: str, api_key: str,
     cfg["server"]["remote_url"] = proxy
     cfg["server"]["api_key"] = api_key
     cfg["server"]["context_size"] = 32768
+    cfg["server"]["reasoning_budget"] = reasoning_budget
     cfg["models"] = {model_id: f"/workspace/{model_file}"}
     cfg["current_model"] = model_id
     cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -274,6 +285,8 @@ def main() -> int:
     ap.add_argument("--model-url", default=None)
     ap.add_argument("--model-file", default=DEFAULT_MODEL_FILE)
     ap.add_argument("--model-bytes", type=int, default=None)
+    ap.add_argument("--reasoning-budget", type=int, default=1024,
+                    help="teto de tokens de raciocínio do llama-server (mata o loop de thinking)")
     args = ap.parse_args()
 
     if not Path(SSH_KEY).exists():
@@ -323,6 +336,7 @@ def main() -> int:
         provision(
             args.ssh_user, model_url, model_file,
             arch, model_bytes or 0, api_key, model_id,
+            reasoning_budget=args.reasoning_budget,
         )
     except subprocess.TimeoutExpired as e:
         print(f"ERRO: timeout de SSH ({e})")

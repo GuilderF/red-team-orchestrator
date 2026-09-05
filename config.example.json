@@ -4,6 +4,7 @@
     "host": "127.0.0.1",
     "port": 8080,
     "context_size": 32768,
+    "reasoning_budget": 1024,
     "gpu_layers": 99,
     "threads": 8,
     "remote_url": "https://SEU_POD-8888.proxy.runpod.net",

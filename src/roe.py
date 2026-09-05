@@ -37,7 +37,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
    (/24) -> nmap_ping_sweep (acha TODOS os hosts vivos via ARP, mesmo sem porta
    aberta); range GRANDE (>= /16) -> masscan_discover (rápido, mas só acha host com
    porta aberta nas portas testadas). NUNCA rode scan de portas num range inteiro
-   (é lento e dá timeout).
+   (é lento e dá timeout). Para achar DISPOSITIVOS MÓVEIS (iPad/iPhone/Android,
+   Apple TV, Chromecast) que o nmap_ping_sweep NÃO pega (bloqueiam ICMP, dormem e
+   não têm porta aberta), use mdns_discover — eles anunciam a presença via mDNS/Bonjour.
 7. REDE LOCAL: se o objetivo pedir recon na "rede local" (ou você não souber o range
    a varrer), use PRIMEIRO a tool local_network para descobrir o CIDR real das
    interfaces (ex.: 192.168.18.0/24) e varra ESSES CIDRs. NUNCA adivinhe um range

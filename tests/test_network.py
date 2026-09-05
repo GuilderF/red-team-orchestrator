@@ -12,6 +12,7 @@ from src.tools.network import (
     _parse_cert_time,
     _parse_ip_addr,
     _parse_masscan,
+    _parse_mdns,
     _parse_ping_sweep,
     _parse_ssl_enum,
     _run,
@@ -20,6 +21,7 @@ from src.tools.network import (
     cert_check_tool,
     http_headers_tool,
     http_request_tool,
+    mdns_discover_tool,
     nikto_tool,
     nmap_syn_tool,
     nmap_tool,
@@ -365,6 +367,36 @@ class TestAllPortsScan(unittest.TestCase):
         cmd = m.call_args[0][0]
         self.assertIn("-p", cmd)
         self.assertNotIn("-p-", cmd)
+
+
+class TestMdns(unittest.TestCase):
+    def test_parse_mdns(self):
+        out = (
+            "+;eth0;IPv4;iPhone;_apple-mobdev2._tcp;local\n"
+            "=;eth0;IPv4;iPhone;_apple-mobdev2._tcp;local;iPhone.local;192.168.15.25;62078;\n"
+            "=;eth0;IPv4;iPhone;_airplay._tcp;local;iPhone.local;192.168.15.25;7000;\n"
+            "=;eth0;IPv4;Android;_android._tcp;local;android.local;192.168.15.30;1234;\n"
+            "=;eth0;IPv4;Ignora;_x._tcp;local;x.local;fe80::1;1234;\n"
+        )
+        devs = _parse_mdns(out)
+        by_ip = {d["ip"]: d for d in devs}
+        self.assertEqual(len(devs), 2)
+        self.assertIn("192.168.15.25", by_ip)
+        self.assertIn("_airplay._tcp", by_ip["192.168.15.25"]["types"])
+
+    def test_mdns_discover_tool(self):
+        out = "=;eth0;IPv4;iPhone;_apple-mobdev2._tcp;local;iPhone.local;192.168.15.25;62078;\n"
+        with mock.patch("src.tools.network.subprocess.run",
+                        return_value=mock.Mock(stdout=out, stderr="")):
+            res = mdns_discover_tool({})
+        self.assertIn("192.168.15.25", res)
+        self.assertIn("MÓVEL", res)
+
+    def test_mdns_discover_empty(self):
+        with mock.patch("src.tools.network.subprocess.run",
+                        return_value=mock.Mock(stdout="", stderr="")):
+            res = mdns_discover_tool({})
+        self.assertIn("nenhum", res)
 
 
 if __name__ == "__main__":

@@ -608,6 +608,55 @@ def ping_sweep_tool(args: dict[str, Any]) -> str:
     return result
 
 
+_MDNS_MOBILE_TYPES = (
+    "_apple-mobdev2", "_apple-pairable", "_airplay", "_raop", "_sleep-proxy",
+    "_android", "_googlecast", "_chromecast", "_companion-link", "_homekit",
+)
+
+
+def _parse_mdns(out: str) -> list[dict[str, Any]]:
+    """Extrai (hostname, ip, tipos de serviço) da saída parsable (-p) do avahi-browse."""
+    resolved: dict[str, dict[str, Any]] = {}
+    for line in out.splitlines():
+        parts = line.rstrip(";").split(";")
+        if len(parts) < 8 or parts[0] != "=":
+            continue
+        # =;iface;proto;name;type;domain;hostname;address;port;txt...
+        address = parts[7]
+        if not address or address.startswith("fe80"):
+            continue  # ignora link-local
+        stype = parts[4]
+        entry = resolved.setdefault(address, {"hostname": parts[6], "ip": address, "types": []})
+        if stype and stype not in entry["types"]:
+            entry["types"].append(stype)
+    return list(resolved.values())
+
+
+def mdns_discover_tool(args: dict[str, Any]) -> str:
+    """Descoberta mDNS/Bonjour — pega iOS/Android que ICMP/ARP/porta aberta não veem."""
+    timeout = int(args.get("timeout") or 20)
+    try:
+        proc = subprocess.run(
+            ["avahi-browse", "-a", "-r", "-t", "-p"],
+            capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+        )
+    except FileNotFoundError:
+        return "ERRO: avahi-browse não instalado (sudo apt install avahi-utils)."
+    except subprocess.TimeoutExpired:
+        return f"ERRO: timeout ({timeout}s) na descoberta mDNS."
+    out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    devs = _parse_mdns(out)
+    if not devs:
+        return "Descoberta mDNS: nenhum dispositivo anunciado via Bonjour."
+    lines = [f"Descoberta mDNS: {len(devs)} dispositivo(s) anunciado(s) via Bonjour:"]
+    for d in sorted(devs, key=lambda x: x["ip"]):
+        mobile = any(t.startswith(m) for t in d["types"] for m in _MDNS_MOBILE_TYPES)
+        tag = " [MÓVEL]" if mobile else ""
+        types = ", ".join(d["types"]) or "?"
+        lines.append(f"  - {d['ip']}  {d['hostname']}{tag}  ({types})")
+    return "\n".join(lines)
+
+
 _SUDO_PASS_FILE = Path.home() / ".redteam" / "sudo_pass"
 
 
@@ -817,6 +866,25 @@ def build_network_tools(registry: ToolRegistry) -> None:
             target_arg="target",
             discovery=True,
             func=ping_sweep_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="mdns_discover",
+            description=(
+                "Descoberta de dispositivos via mDNS/Bonjour (avahi-browse). Pega "
+                "iOS/Android/Apple TV/Chromecast que NÃO respondem a ICMP/ARP (porque "
+                "bloqueiam ping, dormem ou não têm porta TCP aberta) — móveis anunciam "
+                "a presença via Bonjour. Use para achar iPads/iPhones/Androids na rede "
+                "local que o nmap_ping_sweep não encontrou. Não precisa de alvo (varre "
+                "todas as interfaces). Marca dispositivos como [MÓVEL]."
+            ),
+            parameters={"type": "object", "properties": {
+                "timeout": {"type": "integer", "description": "Segundos de espera (default 20)."},
+            }},
+            target_arg=None,
+            discovery=True,
+            func=mdns_discover_tool,
         )
     )
     registry.register(

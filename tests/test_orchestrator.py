@@ -151,6 +151,28 @@ class TestReActLoop(unittest.TestCase):
         user_msgs = [m.get("content", "") for m in orch.history if m.get("role") == "user"]
         self.assertTrue(any("LOOP" in c for c in user_msgs))
 
+    def test_stalled_streak_injects_nudge(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        calls = []
+        registry.register(Tool(name="http_probe", description="s", parameters={},
+                               func=lambda a: calls.append(a) or "200"))
+        # MESMA tool+args repetida, mas com TEXTOS diferentes (o guard de conteúdo
+        # não dispara); o detector de SEM-PROGRESSO deve injetar o nudge.
+        llm = ScriptedLLM([
+            {"content": "tentativa 1", "tool_calls": [_tool_call(1, "http_probe", '{"target":"a"}')]},
+            {"content": "tentativa 2", "tool_calls": [_tool_call(2, "http_probe", '{"target":"a"}')]},
+            {"content": "tentativa 3", "tool_calls": [_tool_call(3, "http_probe", '{"target":"a"}')]},
+            {"content": "tentativa 4", "tool_calls": [_tool_call(4, "http_probe", '{"target":"a"}')]},
+            {"content": "DONE", "tool_calls": []},
+        ])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertEqual(len(calls), 1)  # a tool executou UMA vez
+        user_msgs = [m.get("content", "") for m in orch.history if m.get("role") == "user"]
+        self.assertTrue(any("LOOP" in c for c in user_msgs))
+
     def test_final_answer_without_tool_calls_ends_immediately(self):
         gate = _armed_gate()
         registry = ToolRegistry(gate)

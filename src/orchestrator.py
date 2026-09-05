@@ -27,6 +27,7 @@ class Orchestrator:
         "PARE de repetir. Liste em tópicos o que já tentou, e então FINALIZE "
         "com a resposta final OU mude para uma etapa totalmente diferente."
     )
+    _STALL_LIMIT = 3
 
     def __init__(
         self,
@@ -58,6 +59,7 @@ class Orchestrator:
         self._summary = ""
         self._seen_calls: dict[str, tuple[int, str]] = {}
         self._seen_contents: dict[str, int] = {}
+        self._stalled_streak = 0
 
     def _emit(self, event: str, detail: str = "") -> None:
         if self.progress:
@@ -314,6 +316,9 @@ class Orchestrator:
                         self._seen_contents[ckey] = self._seen_contents.get(ckey, 0) + 1
                         stuck = self._seen_contents[ckey] >= 2
 
+                    # Detector de SEM-PROGRESSO: um passo é "estagnado" se TODAS
+                    # as chamadas já tinham sido feitas (nenhuma nova).
+                    new_call = False
                     for tc in tool_calls:
                         fn = tc.get("function", {})
                         name = fn.get("name", "")
@@ -338,6 +343,7 @@ class Orchestrator:
                             )
                         else:
                             # dispatch() impõe o gate; GateError propaga (bloqueio).
+                            new_call = True
                             observation = self.registry.dispatch(name, args)
                             self._seen_calls[key] = (steps, observation)
                         self._emit("tool_result", observation)
@@ -351,7 +357,11 @@ class Orchestrator:
                                 "content": observation,
                             }
                         )
-                    if stuck:
+                    if new_call:
+                        self._stalled_streak = 0
+                    else:
+                        self._stalled_streak += 1
+                    if stuck or self._stalled_streak >= self._STALL_LIMIT:
                         self.history.append({"role": "user", "content": self._LOOP_NUDGE})
                 else:
                     self.history.append({"role": "assistant", "content": content})

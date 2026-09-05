@@ -383,6 +383,18 @@ class Orchestrator:
                     if stuck or self._stalled_streak >= self._STALL_LIMIT:
                         self.history.append({"role": "user", "content": self._LOOP_NUDGE})
                 else:
+                    if not content.strip():
+                        # Resposta vazia (o reasoning consumiu o orçamento de saída):
+                        # injeta diretiva de concisão e CONTINUA, em vez de aceitar vazio.
+                        self.history.append({
+                            "role": "user",
+                            "content": (
+                                "Sua resposta anterior veio VAZIA — você gastou o orçamento "
+                                "planejando/repetindo. Responda AGORA de forma CONCISA e "
+                                "direta, SEM re-planejar, em poucas linhas."
+                            ),
+                        })
+                        continue
                     self.history.append({"role": "assistant", "content": content})
                     final = content
                     self._emit("final", content)

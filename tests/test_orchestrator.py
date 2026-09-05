@@ -173,6 +173,22 @@ class TestReActLoop(unittest.TestCase):
         user_msgs = [m.get("content", "") for m in orch.history if m.get("role") == "user"]
         self.assertTrue(any("LOOP" in c for c in user_msgs))
 
+    def test_empty_final_answer_retries_with_conciseness_hint(self):
+        # O reasoning pode comer o orçamento e a resposta final vir vazia;
+        # o loop deve injetar diretiva de concisão e CONTINUAR (não aceitar vazio).
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        llm = ScriptedLLM([
+            {"content": "", "tool_calls": []},
+            {"content": "Resposta concisa: nada crítico.", "tool_calls": []},
+        ])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "Resposta concisa: nada crítico.")
+        self.assertEqual(result["steps"], 2)
+        user_msgs = [m.get("content", "") for m in orch.history if m.get("role") == "user"]
+        self.assertTrue(any("CONCISA" in c for c in user_msgs))
+
     def test_final_answer_without_tool_calls_ends_immediately(self):
         gate = _armed_gate()
         registry = ToolRegistry(gate)

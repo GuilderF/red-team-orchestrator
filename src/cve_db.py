@@ -219,6 +219,9 @@ def _range_str(ver, si, se, ei, ee) -> str:
     return " ".join(parts) if parts else "*"
 
 
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, None: 4}
+
+
 def query_by_product(product: str, version: str | None = None,
                      db_path: Path | str | None = None, limit: int = 50) -> list[dict]:
     """Devolve CVEs candidatos para produto (+ versão opcional).
@@ -261,17 +264,25 @@ def query_by_product(product: str, version: str | None = None,
     if not best:
         return []
 
-    ids = list(best.keys())[:limit]
+    all_ids = list(best.keys())
     conn = _connect(db_path)
     try:
-        qmarks = ",".join("?" for _ in ids)
+        qmarks = ",".join("?" for _ in all_ids)
         desc_rows = conn.execute(
             f"SELECT cve_id, description, severity, cvss FROM cves "
-            f"WHERE cve_id IN ({qmarks})", ids
+            f"WHERE cve_id IN ({qmarks})", all_ids
         ).fetchall()
     finally:
         conn.close()
     meta = {r[0]: (r[1], r[2], r[3]) for r in desc_rows}
+
+    # Ordena por severidade/CVSS ANTES de truncar, para os candidatos recentes
+    # e críticos subirem (em vez de devolver os CVEs mais antigos por inserção).
+    ids = sorted(
+        all_ids,
+        key=lambda c: (_SEVERITY_ORDER.get(meta.get(c, ("", None, None))[1]),
+                       -(meta.get(c, ("", None, None))[2] or 0.0)),
+    )[:limit]
 
     out = []
     for cve_id in ids:

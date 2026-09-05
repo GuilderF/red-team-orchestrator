@@ -128,5 +128,46 @@ class TestCveDb(unittest.TestCase):
                 query_cve("CVE-2024-0001", Path(d) / "x.db")
 
 
+class TestQuerySort(unittest.TestCase):
+    """query_by_product deve priorizar severidade/CVSS antes de truncar (não devolver
+    os CVEs mais antigos por ordem de inserção)."""
+
+    def _build_mix(self, tmp):
+        fixture = {
+            "vulnerabilities": [
+                {"cve": {
+                    "id": "CVE-1999-0001",
+                    "descriptions": [{"lang": "en", "value": "old, sem score."}],
+                    "published": "1999-01-01T00:00:00",
+                    "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+                        {"vulnerable": True, "criteria": "cpe:2.3:a:testprod:testprod:*:*:*:*:*:*:*:*"},
+                    ]}]}],
+                }},
+                {"cve": {
+                    "id": "CVE-2024-0001",
+                    "descriptions": [{"lang": "en", "value": "recente e critico."}],
+                    "published": "2024-01-01T00:00:00",
+                    "metrics": {"cvssMetricV31": [{"cvssData": {
+                        "baseScore": 9.8, "baseSeverity": "CRITICAL", "vectorString": "x"}}]},
+                    "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [
+                        {"vulnerable": True, "criteria": "cpe:2.3:a:testprod:testprod:*:*:*:*:*:*:*:*"},
+                    ]}]}],
+                }},
+            ]
+        }
+        f = Path(tmp) / "nvd.json"
+        f.write_text(json.dumps(fixture), encoding="utf-8")
+        db = Path(tmp) / "cve.db"
+        build_db([f], db)
+        return db
+
+    def test_scored_sorted_before_null(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = self._build_mix(d)
+            rows = query_by_product("testprod", None, db)
+            self.assertEqual([r["cve_id"] for r in rows],
+                             ["CVE-2024-0001", "CVE-1999-0001"])
+
+
 if __name__ == "__main__":
     unittest.main()

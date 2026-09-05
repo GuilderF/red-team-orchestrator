@@ -10,6 +10,7 @@ from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
 from src.tools.research import (
     _find_ghidra,
+    _match_dangerous,
     _require_file,
     _resolve,
     bin_info_tool,
@@ -80,6 +81,39 @@ class TestDangerousCalls(unittest.TestCase):
             with mock.patch("src.tools.research._r2", return_value="0x1000 0 0 GLOBAL FUNC sym.imp.foo\n"):
                 out = find_dangerous_calls_tool({"path": p}, Path("/lab"))
             self.assertIn("Nenhuma", out)
+
+
+class TestMatchDangerous(unittest.TestCase):
+    """Regressão: match por palavra inteira (sem falso positivo por substring)."""
+
+    def test_gets_nao_casa_getsockopt(self):
+        self.assertEqual(_match_dangerous("sym.imp.getsockopt"), [])
+        self.assertEqual(_match_dangerous("sym.imp.gets"), ["gets"])
+
+    def test_read_nao_casa_palavras_compostas(self):
+        self.assertEqual(_match_dangerous("sym.ngx_read_file"), [])
+        self.assertEqual(_match_dangerous("sym.imp.pread"), [])
+        self.assertIn("read", _match_dangerous("sym.imp.read"))
+
+    def test_scanf_nao_casa_sscanf(self):
+        self.assertEqual(_match_dangerous("sym.imp.sscanf"), ["sscanf"])
+        self.assertEqual(_match_dangerous("sym.imp.scanf"), ["scanf"])
+
+    def test_execv_nao_casa_execve(self):
+        self.assertEqual(_match_dangerous("sym.imp.execve"), ["execve"])
+        self.assertNotIn("execv", _match_dangerous("sym.imp.execve"))
+
+    def test_perigosos_reais_casam(self):
+        esperados = ["system", "execve", "strcpy", "sprintf", "gets",
+                     "memcpy", "realpath", "getenv", "recvfrom"]
+        imports = "\n".join(f"sym.imp.{d}" for d in esperados)
+        found = _match_dangerous(imports)
+        for d in esperados:
+            self.assertIn(d, found)
+
+    def test_dedupe_preserva_ordem(self):
+        imports = "sym.imp.getenv\nsym.imp.getenv\nsym.imp.system"
+        self.assertEqual(_match_dangerous(imports), ["getenv", "system"])
 
 
 class TestHardening(unittest.TestCase):

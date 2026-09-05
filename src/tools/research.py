@@ -35,6 +35,22 @@ DANGEROUS = [
 ]
 
 
+def _match_dangerous(imports: str) -> list[str]:
+    """Devolve as funções perigosas cujos símbolos aparecem em `imports`.
+
+    Match por palavra inteira (fronteira \\b) para "gets" não casar com
+    "getsockopt", "read" com "ngx_read_file"/"pread", "scanf" com "sscanf",
+    etc. A ordem do DANGEROUS é preservada e a lista é dedupada.
+    """
+    found: list[str] = []
+    for ln in imports.splitlines():
+        for d in DANGEROUS:
+            if re.search(rf"\b{re.escape(d)}\b", ln):
+                found.append(d)
+                break
+    return list(dict.fromkeys(found))
+
+
 def _run(cmd: list[str], timeout: int = _TIMEOUT, env: dict | None = None) -> str:
     try:
         proc = subprocess.run(
@@ -187,14 +203,7 @@ def find_dangerous_calls_tool(args: dict[str, Any], lab_root: Path) -> str:
     imports = _r2(str(path), "aa; ii", timeout=300)
     if imports.startswith("ERRO"):
         return imports
-    found: list[str] = []
-    for ln in imports.splitlines():
-        for d in DANGEROUS:
-            if d in ln:
-                found.append(d)
-                break
-    # Dedupe preservando ordem.
-    found = list(dict.fromkeys(found))
+    found = _match_dangerous(imports)
     if not found:
         return ("Nenhuma chamada perigosa encontrada nos IMPORTS (system/exec/strcpy/gets/...). "
                 "Use list_functions + disassemble para inspecionar manualmente, ou "

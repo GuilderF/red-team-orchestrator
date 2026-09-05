@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 from src.cve_db import query_by_product
+from src.tools.cve import _searchsploit_for_cve
 from src.tools.registry import Tool, ToolRegistry
 from src.tools.vuln import record_nuclei_findings, run_nuclei
 
@@ -139,6 +140,19 @@ def auto_vuln_scan_tool(args: dict[str, Any]) -> str:
         f"{recorded} achado(s) CONFIRMADO(s) gravado(s) na base. Os 'candidato' podem "
         f"ser aplicáveis mas não têm template nuclei para confirmar."
     )
+    # Fecha o ciclo: reporta o exploit público do top-1 CVE CONFIRMADO.
+    first_confirmed = next((r["cve_id"] for r in top if r["cve_id"] in confirmed), None)
+    if first_confirmed:
+        xrows, xerr = _searchsploit_for_cve(first_confirmed)
+        if not xerr and xrows:
+            e = xrows[0]
+            edb = (e.get("EDB-ID") or "").strip()
+            lines.append(
+                f"Exploit público para {first_confirmed}: EDB {edb} ({e.get('Title') or ''}). "
+                f"Use fetch_exploit(edb_id=\"{edb}\") para espelhar o fonte."
+            )
+        elif xerr:
+            lines.append(f"({xerr})")
     if err:
         lines.append(f"(confirmação via nuclei indisponível: {err})")
     return "\n".join(lines)

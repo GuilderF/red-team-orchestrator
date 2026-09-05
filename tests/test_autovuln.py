@@ -66,6 +66,23 @@ class TestAutoVulnScan(unittest.TestCase):
     def test_missing_target(self):
         self.assertIn("informe", auto_vuln_scan_tool({}))
 
+    def test_reports_exploit_for_confirmed_cve(self):
+        rows = [{"cve_id": "CVE-2021-23017", "severity": "HIGH", "cvss": 7.7,
+                 "description": "x", "match": "range", "range": "< 1.20.1"}]
+        findings = [{"cve": "CVE-2021-23017", "name": "x", "severity": "high",
+                     "template_id": "CVE-2021-23017", "host": "1.2.3.4", "matched_at": "u"}]
+        exploit_rows = [{"EDB-ID": "49757", "Title": "vsftpd backdoor", "Type": "remote",
+                         "Platform": "unix", "Path": "/tmp/49757.py"}]
+        with mock.patch("src.tools.autovuln.subprocess.run",
+                        return_value=mock.Mock(stdout=NMAP_XML, stderr="")), \
+             mock.patch("src.tools.autovuln.query_by_product", return_value=rows), \
+             mock.patch("src.tools.autovuln.run_nuclei", return_value=(findings, None)), \
+             mock.patch("src.tools.autovuln.record_nuclei_findings", return_value=1), \
+             mock.patch("src.tools.autovuln._searchsploit_for_cve", return_value=(exploit_rows, None)):
+            res = auto_vuln_scan_tool({"target": "1.2.3.4"})
+        self.assertIn("49757", res)
+        self.assertIn("fetch_exploit", res)
+
 
 class TestAutoVulnRegistered(unittest.TestCase):
     def test_registered(self):

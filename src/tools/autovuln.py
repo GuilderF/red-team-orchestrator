@@ -58,6 +58,32 @@ def _run_nmap(target: str, ports: str | None) -> str:
     return (proc.stdout or "").strip()
 
 
+def _lookup_cves(product: str, name: str, version: str | None) -> list[dict]:
+    """Mapeia um serviço do nmap para CVEs tentando várias chaves em ordem.
+
+    O nmap às vezes usa strings descritivas no product (ex.: "PostgreSQL DB")
+    que não casam com o CPE da base. Tenta: product -> name -> 1º token do
+    product. Devolve a primeira lista não-vazia (ou []).
+    """
+    keys: list[str] = []
+    if product:
+        keys.append(product)
+    if name and name not in keys:
+        keys.append(name)
+    if product:
+        first = product.split()[0]
+        if first and first not in keys and first.lower() != product.lower():
+            keys.append(first)
+    for k in keys:
+        try:
+            rows = query_by_product(k, version)
+        except FileNotFoundError:
+            return []
+        if rows:
+            return rows
+    return []
+
+
 def auto_vuln_scan_tool(args: dict[str, Any]) -> str:
     target = str(args.get("target") or "").strip()
     if not target:
@@ -74,23 +100,21 @@ def auto_vuln_scan_tool(args: dict[str, Any]) -> str:
 
     # Mapeia cada serviço para CVEs da base local (dedup por CVE).
     candidates: dict[str, dict] = {}
-    svc_lines: list[str] = []
+    svc_summary: list[str] = []
     for svc in services:
-        product = svc["product"] or svc["name"]
+        product = svc["product"] or ""
+        name = svc["name"] or ""
         version = svc["version"] or None
-        label = f"{svc['port']}/{svc['protocol']} {product}" + (f" v{version}" if version else "")
-        svc_lines.append(label)
-        try:
-            rows = query_by_product(product, version)
-        except FileNotFoundError:
-            continue
-        for r in rows:
+        display = product or name
+        label = f"{svc['port']}/{svc['protocol']} {display}" + (f" v{version}" if version else "")
+        svc_summary.append(label)
+        for r in _lookup_cves(product, name, version):
             if r["cve_id"] not in candidates:
-                r["_product"] = product
+                r["_product"] = display
                 candidates[r["cve_id"]] = r
 
     lines = [f"auto_vuln_scan: {len(services)} serviço(s) detectado(s) em {target}:"]
-    lines.extend(f"  - {s}" for s in svc_lines)
+    lines.extend(f"  - {s}" for s in svc_summary)
 
     if not candidates:
         lines.append("Nenhum CVE candidato mapeado para os serviços/versões detectados.")

@@ -4,7 +4,12 @@ import unittest
 from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.tools.autovuln import auto_vuln_scan_tool, build_autovuln_tools, parse_nmap_services
+from src.tools.autovuln import (
+    _lookup_cves,
+    auto_vuln_scan_tool,
+    build_autovuln_tools,
+    parse_nmap_services,
+)
 from src.tools.registry import ToolRegistry
 
 NMAP_XML = """<?xml version="1.0"?>
@@ -67,6 +72,40 @@ class TestAutoVulnRegistered(unittest.TestCase):
         reg = ToolRegistry(AuthorizationGate())
         build_autovuln_tools(reg)
         self.assertIn("auto_vuln_scan", reg.names())
+
+
+class TestLookupCves(unittest.TestCase):
+    _ROW = {"cve_id": "CVE-2023-0001", "severity": "HIGH", "cvss": 7.0,
+            "description": "", "match": "product", "range": ""}
+
+    def test_product_match(self):
+        with mock.patch("src.tools.autovuln.query_by_product", return_value=[dict(self._ROW)]):
+            rows = _lookup_cves("postgresql", "postgresql", None)
+        self.assertEqual(len(rows), 1)
+
+    def test_falls_back_to_name(self):
+        calls = []
+
+        def fake_qp(product, version):
+            calls.append(product)
+            return [] if product == "PostgreSQL DB" else [dict(self._ROW)]
+
+        with mock.patch("src.tools.autovuln.query_by_product", side_effect=fake_qp):
+            rows = _lookup_cves("PostgreSQL DB", "postgresql", None)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(calls, ["PostgreSQL DB", "postgresql"])
+
+    def test_falls_back_to_first_token(self):
+        def fake_qp(product, version):
+            return [] if product in ("FooBar Server", "foobar-server") else [dict(self._ROW)]
+
+        with mock.patch("src.tools.autovuln.query_by_product", side_effect=fake_qp):
+            rows = _lookup_cves("FooBar Server", "foobar-server", None)
+        self.assertEqual(len(rows), 1)
+
+    def test_no_match_returns_empty(self):
+        with mock.patch("src.tools.autovuln.query_by_product", return_value=[]):
+            self.assertEqual(_lookup_cves("Zzz", "zzz", None), [])
 
 
 if __name__ == "__main__":

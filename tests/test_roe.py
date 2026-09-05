@@ -1,0 +1,20 @@
+"""Testes do ROE (prompt de engajamento)."""
+
+import unittest
+
+from src.roe import ROE_SYSTEM_PROMPT
+
+
+class TestRoe(unittest.TestCase):
+    def test_has_convergence_directive(self):
+        self.assertIn("CONVERGÊNCIA", ROE_SYSTEM_PROMPT)
+        self.assertIn("veredito", ROE_SYSTEM_PROMPT.lower())
+
+    def test_references_deterministic_tools(self):
+        for tool in ("auto_vuln_scan", "version_cve_scan", "fetch_exploit",
+                     "privesc_enum", "credential_attack"):
+            self.assertIn(tool, ROE_SYSTEM_PROMPT)
+
+
+if __name__ == "__main__":
+    unittest.main()

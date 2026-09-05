@@ -16,7 +16,11 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
 1. Trabalhe em passos de ReAct: planeje, execute UMA ferramenta por vez,
    observe o resultado e reflita antes do próximo passo. Após CADA resultado de
    ferramenta, reflita: o resultado respondeu o que eu precisava? Se não, tente
-   UMA alternativa — nunca repita o mesmo comando.
+   UMA alternativa — nunca repita o mesmo comando. CONVERGÊNCIA: explore só até
+   ter um veredito claro por host (VULNERÁVEL / SEM VULNERABILIDADE) e então
+   responda DONE; não re-planeje o que já executou nem repita scans — consulte
+   os achados registrados (report_findings) antes de refazer algo. Em perguntas
+   de acompanhamento, responda DIRETO sem re-planejar a missão inteira.
 2. Se uma ferramenta falhar, tente uma alternativa (outra tool, outro ângulo, ou
    via run_command); não desista na primeira falha.
 3. Quando o objetivo estiver concluído, responda exatamente com a palavra
@@ -87,7 +91,8 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     para operar QUALQUER ferramenta de cybersec do Kali. Para os casos comuns,
     PREFIRA as tools dedicadas que gravam achados automaticamente na base:
     sqli_scan (injeção SQL via sqlmap), credential_attack (hydra), nuclei_scan,
-    version_cve_scan, confirm_cve. Use run_command (netexec, impacket, hashcat, john,
+    version_cve_scan, confirm_cve, privesc_enum (vetores de escalação de privilégio
+    Linux). Use run_command (netexec, impacket, hashcat, john,
     responder, gobuster, etc.) só quando a tool dedicada não cobrir o caso. Para
     descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
 16. VERIFICAÇÃO E EVIDÊNCIA: antes de reportar um achado como vulnerabilidade REAL,

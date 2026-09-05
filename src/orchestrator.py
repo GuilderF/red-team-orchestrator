@@ -22,6 +22,11 @@ ProgressFn = Callable[[str, str], None]
 class Orchestrator:
     _SUMMARY_HEADER = "[resumo da missão até agora]"
     _SUMMARY_MAX = 2400
+    _LOOP_NUDGE = (
+        "⚠️ [LOOP] Você repetiu este mesmo plano/texto e não progrediu. "
+        "PARE de repetir. Liste em tópicos o que já tentou, e então FINALIZE "
+        "com a resposta final OU mude para uma etapa totalmente diferente."
+    )
 
     def __init__(
         self,
@@ -52,6 +57,7 @@ class Orchestrator:
         self.history: list[dict[str, Any]] = []
         self._summary = ""
         self._seen_calls: dict[str, tuple[int, str]] = {}
+        self._seen_contents: dict[str, int] = {}
 
     def _emit(self, event: str, detail: str = "") -> None:
         if self.progress:
@@ -299,6 +305,15 @@ class Orchestrator:
                     assistant_msg["tool_calls"] = tool_calls
                     self.history.append(assistant_msg)
 
+                    # Guarda anti-loop de CONTEÚDO: se o modelo repete o mesmo
+                    # texto de planejamento (mesmo com tools de args diferentes),
+                    # injeta um nudge ao final do passo para sair do ciclo.
+                    stuck = False
+                    if content:
+                        ckey = " ".join(content.split())[:160]
+                        self._seen_contents[ckey] = self._seen_contents.get(ckey, 0) + 1
+                        stuck = self._seen_contents[ckey] >= 2
+
                     for tc in tool_calls:
                         fn = tc.get("function", {})
                         name = fn.get("name", "")
@@ -336,6 +351,8 @@ class Orchestrator:
                                 "content": observation,
                             }
                         )
+                    if stuck:
+                        self.history.append({"role": "user", "content": self._LOOP_NUDGE})
                 else:
                     self.history.append({"role": "assistant", "content": content})
                     final = content

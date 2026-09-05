@@ -133,6 +133,24 @@ class TestReActLoop(unittest.TestCase):
         self.assertEqual(result["final"], "DONE")
         self.assertEqual(len(calls), 2)  # args diferentes -> 2 execuções
 
+    def test_content_repetition_injects_loop_nudge(self):
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+        registry.register(Tool(name="http_probe", description="s", parameters={},
+                               func=lambda a: "200"))
+        # MESMO texto de planejamento, com tools de args DIFERENTES (o guard de
+        # tool-call não pega); o guard de CONTEÚDO deve injetar o nudge.
+        llm = ScriptedLLM([
+            {"content": "Vou tentar acessar o painel admin.", "tool_calls": [_tool_call(1, "http_probe", '{"target":"a"}')]},
+            {"content": "Vou tentar acessar o painel admin.", "tool_calls": [_tool_call(2, "http_probe", '{"target":"b"}')]},
+            {"content": "DONE", "tool_calls": []},
+        ])
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        user_msgs = [m.get("content", "") for m in orch.history if m.get("role") == "user"]
+        self.assertTrue(any("LOOP" in c for c in user_msgs))
+
     def test_final_answer_without_tool_calls_ends_immediately(self):
         gate = _armed_gate()
         registry = ToolRegistry(gate)

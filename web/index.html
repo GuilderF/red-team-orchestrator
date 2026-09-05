@@ -180,6 +180,7 @@ button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
   <div class="tags">
     <select id="model-select" class="tag" title="escolher modelo"></select>
     <span id="think-tag" class="tag" title="clique para alternar o modo pensamento" style="cursor:pointer">PENSAMENTO: ON</span>
+    <span id="tor-tag" class="tag" title="rotear todo o tráfego via Tor (torsocks)" style="cursor:pointer">TOR: OFF</span>
     <span id="state-tag" class="tag">IDLE</span>
     <button id="missions-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--dim)">MISSÕES</button>
     <button id="provision-btn" class="tag" style="cursor:pointer;background:transparent;font-family:var(--mono);color:var(--amber)">PROVISIONAR POD</button>
@@ -265,6 +266,7 @@ function populateModels(models,current){
 }
 modelSelect.onchange=()=>{const v=modelSelect.value;addBubble('agent','step','trocando modelo para '+v+'...');post('/api/model',{model:v});};
 const thinkTag=document.getElementById('think-tag');
+const torTag=document.getElementById('tor-tag');
 
 let curState='IDLE';
 let curBubble=null;   // bubble de reasoning sendo streamed
@@ -424,6 +426,8 @@ fetch('/api/state').then(r=>r.json()).then(s=>{
   populateModels(s.models,s.current_model);
   thinkTag.textContent='PENSAMENTO: '+(s.thinking?'ON':'OFF');
   thinkTag.classList.toggle('active',s.thinking);
+  torTag.textContent='TOR: '+(s.tor?'ON':'OFF');
+  torTag.classList.toggle('active',s.tor);
   setState(s.state);
 });
 thinkTag.onclick=async()=>{
@@ -432,6 +436,14 @@ thinkTag.onclick=async()=>{
   const j=await r.json();
   thinkTag.textContent='PENSAMENTO: '+(j.thinking?'ON':'OFF');
   thinkTag.classList.toggle('active',j.thinking);
+};
+torTag.onclick=async()=>{
+  const on=torTag.textContent.endsWith('OFF');
+  const r=await fetch('/api/tor',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})});
+  const j=await r.json();
+  torTag.textContent='TOR: '+(j.tor?'ON':'OFF');
+  torTag.classList.toggle('active',j.tor);
+  addBubble('agent','step',j.message||'','AGENTE');
 };
 const provBtn=document.getElementById('provision-btn');
 provBtn.onclick=()=>{

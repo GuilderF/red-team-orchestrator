@@ -28,6 +28,7 @@ from src.gate import AuthorizationGate, GateError
 from src.llm import LLMClient, LLMError
 from src.orchestrator import Orchestrator
 from src.roe import ROE_SYSTEM_PROMPT
+from src import tor
 from src.findings import get_store
 from src.checkpoint import clear_checkpoint, load_checkpoint, save_checkpoint
 from src.mission_log import MissionLogger
@@ -114,6 +115,7 @@ class AgentDriver:
         self.cfg = cfg
         self.gate = AuthorizationGate()
         self._thinking_mode = True  # modo pensamento: mostra o raciocínio do Qwen3
+        self._tor_mode = False  # roteamento via Tor (torsocks) para OPSEC
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._resumable = False
@@ -193,6 +195,13 @@ class AgentDriver:
     def set_thinking(self, on: bool) -> None:
         self._thinking_mode = on
         self.orch.system_prompt = self._system_prompt()
+
+    def set_tor(self, on: bool) -> str:
+        """Ativa/desativa o roteamento via Tor. Devolve a mensagem de status."""
+        msg = tor.set_tor_mode(on)
+        self._tor_mode = tor.is_tor_on()
+        self.bus.publish({"type": "tor", "on": self._tor_mode, "text": msg})
+        return msg
 
     # ------------------------------------------------------------------
     # Eventos -> bus
@@ -475,6 +484,7 @@ class AgentDriver:
             "tools": self.registry.names(),
             "remote": self._remote,
             "thinking": self._thinking_mode,
+            "tor": self._tor_mode,
             "models": list(self.models.keys()),
             "current_model": self.current_model,
             "resumable": self._resumable,
@@ -598,6 +608,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/thinking":
                 driver.set_thinking(bool(data.get("on", True)))
                 self._json({"thinking": driver._thinking_mode})
+            elif self.path == "/api/tor":
+                msg = driver.set_tor(bool(data.get("on", True)))
+                self._json({"tor": driver._tor_mode, "message": msg})
             elif self.path == "/api/continue":
                 msg = str(data.get("message", "")).strip()
                 if not msg:

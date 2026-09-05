@@ -64,13 +64,16 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     VÁLIDO: escape quebras de linha como \n e evite heredoc (o heredoc quebra o JSON
     dos argumentos) — para conteúdo multi-linha use 'printf' com \n ou uma linha
     única com ';'. Evite editores INTERATIVOS (vim/nano/less) e 'sudo su'.
-13. CVEs E EXPLOITS: quando um serviço/versão parecer vulnerável, confirme os CVEs
-    na base local (cve_lookup). Para CADA CVE relevante, chame lookup_exploit para
-    checar exploits PÚBLICOS (Exploit-DB/Metasploit) e reporte o caminho do arquivo.
-    Se não houver exploit público e o objetivo pedir desenvolvimento, chame
-    draft_exploit para reunir contexto e escreva um PoC comentado em
-    ~/.redteam/exploits/<CVE>.py via run_command (heredoc), SEM executá-lo — a
-    execução fica para revisão/adaptação manual do operador.
+13. CVEs E EXPLOITS: quando o nmap -sV detectar um serviço com VERSÃO, chame
+    version_cve_scan(target, product, version) — lista os CVEs conhecidos da base
+    local E já os CONFIRMA no alvo via nuclei (-id) numa ÚNICA chamada, gravando os
+    confirmados na base. Para validar um CVE específico (ex.: um candidato do
+    cve_lookup), use confirm_cve(cve, target). Para CADA CVE relevante, chame
+    lookup_exploit para checar exploits PÚBLICOS (Exploit-DB/Metasploit) e reporte
+    o caminho do arquivo. Se não houver exploit público e o objetivo pedir
+    desenvolvimento, chame draft_exploit para reunir contexto e escreva um PoC
+    comentado em ~/.redteam/exploits/<CVE>.py via run_command (heredoc), SEM
+    executá-lo — a execução fica para revisão/adaptação manual do operador.
 14. METASPLOIT: use msf_search PRIMEIRO para obter o caminho EXATO do módulo (nunca
     invente nomes de módulo). Módulo/exploit de tiro único -> msf_run com comandos
     separados por ';' (ex.: 'use <modulo>; set RHOSTS x; run'). Encadeamento de
@@ -78,10 +81,12 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     msf_resource (script, um comando por linha). As sessões só vivem dentro do
     processo de CADA chamada — não persistem entre chamadas separadas.
 15. ARSENAL COMPLETO: além das tools dedicadas, você tem o run_command (shell livre)
-    para operar QUALQUER ferramenta de cybersec do Kali (sqlmap, hydra, netexec,
-    impacket, hashcat, john, responder, aircrack-ng, gobuster, etc.). Para descobrir
-    o que está instalado, chame list_tools (opcional: filtre por categoria). Use a
-    ferramenta certa para cada tarefa — não se limite às tools dedicadas.
+    para operar QUALQUER ferramenta de cybersec do Kali. Para os casos comuns,
+    PREFIRA as tools dedicadas que gravam achados automaticamente na base:
+    sqli_scan (injeção SQL via sqlmap), credential_attack (hydra), nuclei_scan,
+    version_cve_scan, confirm_cve. Use run_command (netexec, impacket, hashcat, john,
+    responder, gobuster, etc.) só quando a tool dedicada não cobrir o caso. Para
+    descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
 16. VERIFICAÇÃO E EVIDÊNCIA: antes de reportar um achado como vulnerabilidade REAL,
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;

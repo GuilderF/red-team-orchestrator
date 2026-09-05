@@ -64,8 +64,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     VÁLIDO: escape quebras de linha como \n e evite heredoc (o heredoc quebra o JSON
     dos argumentos) — para conteúdo multi-linha use 'printf' com \n ou uma linha
     única com ';'. Evite editores INTERATIVOS (vim/nano/less) e 'sudo su'.
-13. CVEs E EXPLOITS: quando o nmap -sV detectar um serviço com VERSÃO, chame
-    version_cve_scan(target, product, version) — lista os CVEs conhecidos da base
+13. CVEs E EXPLOITS: para scan de vuln AUTOMÁTICO de um host, chame auto_vuln_scan(target)
+    — roda nmap -sV, mapeia versão→CVE e confirma via nuclei numa ÚNICA chamada. Quando
+    já souber o serviço/versão, use version_cve_scan(target, product, version) — lista os
+    CVEs conhecidos da base
     local E já os CONFIRMA no alvo via nuclei (-id) numa ÚNICA chamada, gravando os
     confirmados na base. Para validar um CVE específico (ex.: um candidato do
     cve_lookup), use confirm_cve(cve, target). Para CADA CVE relevante, chame

@@ -38,6 +38,7 @@ from src.tools.registry import ToolRegistry
 from src.tools.system import build_system_tools
 from src.tools.cve import build_cve_tools
 from src.tools.creds import build_creds_tools
+from src.tools.autovuln import build_autovuln_tools
 from src.tools.findings import build_findings_tools
 from src.tools.inventory import build_inventory_tools
 from src.tools.models import build_model_tools
@@ -139,6 +140,7 @@ class AgentDriver:
         build_vuln_tools(registry)
         build_cve_tools(registry)
         build_creds_tools(registry)
+        build_autovuln_tools(registry)
         build_findings_tools(registry)
         build_msf_tools(registry)
         build_inventory_tools(registry)

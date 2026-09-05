@@ -435,7 +435,7 @@ thinkTag.onclick=async()=>{
 };
 const provBtn=document.getElementById('provision-btn');
 provBtn.onclick=()=>{
-  const u=prompt('Usuário SSH do pod (ex.: 1ij3i8bggxdgog-644121ce):');
+  const u=prompt('Usuário SSH do pod (ex.: zl5w04rpocet2r-64412303):');
   if(!u)return;
   addBubble('agent','step','Provisionando pod via '+u+'...','AGENTE');
   post('/api/provision',{ssh_user:u});

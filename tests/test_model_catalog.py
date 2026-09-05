@@ -20,9 +20,9 @@ class TestModelCatalog(unittest.TestCase):
         self.assertIsNone(get_model("nao-existe"))
 
     def test_suggest_48gb(self):
-        # 48GB cabe todos; ordem por prioridade (qwen3.6 primeiro)
+        # 48GB cabe todos; ordem por prioridade (abliterated primeiro)
         sugg = suggest_models(48)
-        self.assertEqual(sugg[0]["id"], "qwen3.6-35b-a3b")
+        self.assertEqual(sugg[0]["id"], "qwen3.6-35b-a3b-abliterated")
         self.assertGreaterEqual(len(sugg), 3)
 
     def test_suggest_24gb(self):

@@ -68,6 +68,17 @@ def ssh_run(ssh_user: str, remote_cmd: str, timeout: int = 180) -> str:
     return ((r.stdout or "") + (r.stderr or "")).strip()
 
 
+def _test(ssh_user: str, cond: str) -> bool:
+    """Roda `cond` no pod e devolve True se o exit status for 0.
+
+    Usa `echo EXIT_$?` em vez de `&& echo YES || echo NO` porque o proxy SSH
+    (PTY) ecoa o comando inteiro, então YES/NO aparecem no eco e
+    `.endswith("YES")` nunca casa. `$?` só é expandido na execução, então
+    "EXIT_0" só aparece na saída real quando a condição é verdadeira.
+    """
+    return "EXIT_0" in ssh_run(ssh_user, f"{cond}; echo EXIT_$?")
+
+
 def read_hf_token() -> str:
     if HF_TOKEN_FILE.exists():
         return HF_TOKEN_FILE.read_text(encoding="utf-8").strip()
@@ -169,10 +180,10 @@ def provision(ssh_user: str, model_url: str, model_file: str,
 
     # 1) aria2
     log("[1/6] instalando aria2 ...")
-    ssh_run(ssh_user, "command -v aria2c >/dev/null 2>&1 || (apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq aria2 >/dev/null 2>&1); echo OK", timeout=300)
+    ssh_run(ssh_user, "command -v aria2c >/dev/null 2>&1 || (apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq aria2 >/dev/null 2>&1); echo OK", timeout=600)
 
     # 2) compilar llama.cpp (se necessário)
-    if ssh_run(ssh_user, "test -x /workspace/llama.cpp/build/bin/llama-server && echo YES || echo NO").endswith("YES"):
+    if _test(ssh_user, "test -x /workspace/llama.cpp/build/bin/llama-server"):
         log("[2/6] llama.cpp já compilado — pulando.")
     else:
         log(f"[2/6] compilando llama.cpp (CUDA sm_{arch}) — alguns minutos ...")
@@ -181,33 +192,33 @@ def provision(ssh_user: str, model_url: str, model_file: str,
             f"cd /workspace && (test -d llama.cpp || git clone --depth 1 https://github.com/ggml-org/llama.cpp) && "
             f"cd llama.cpp && cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES={arch} >/tmp/cmake.log 2>&1 && "
             f"cmake --build build -j$(nproc) --target llama-server >/tmp/make.log 2>&1 && echo BUILD_OK",
-            timeout=1200,
+            timeout=1800,
         )
 
     # 3) baixar modelo (se necessário). O aria2c PRÉ-ALOCA o arquivo, então o
     #    tamanho via stat não serve; o sinal correto é a ausência do .aria2.
-    have_model = ssh_run(
+    have_model = _test(
         ssh_user,
-        f"test -f /workspace/{model_file} && ! test -f /workspace/{model_file}.aria2 && echo YES || echo NO",
-    ).endswith("YES")
+        f"test -f /workspace/{model_file} && ! test -f /workspace/{model_file}.aria2",
+    )
     if have_model:
         log("[3/6] modelo já baixado — pulando.")
     else:
         log("[3/6] baixando modelo (~22GB) — pode levar de 5 a 50 min ...")
         ssh_run(
             ssh_user,
-            f"rm -f /workspace/{model_file} /workspace/{model_file}.aria2; "
+            f"mkdir -p /workspace/logs; rm -f /workspace/{model_file} /workspace/{model_file}.aria2; "
             f"nohup aria2c -x 16 -s 16 -d /workspace -o {model_file} {auth_hdr} '{model_url}' > /workspace/logs/dl.log 2>&1 & echo STARTED",
             timeout=120,
         )
-        # poll até o .aria2 sumir (download completo) ou timeout (30 min)
-        deadline = time.time() + 1800
+        # poll até o .aria2 sumir (download completo) ou timeout (60 min)
+        deadline = time.time() + 3600
         while time.time() < deadline:
             time.sleep(30)
-            done = ssh_run(
+            done = _test(
                 ssh_user,
-                f"test -f /workspace/{model_file} && ! test -f /workspace/{model_file}.aria2 && echo YES || echo NO",
-            ).endswith("YES")
+                f"test -f /workspace/{model_file} && ! test -f /workspace/{model_file}.aria2",
+            )
             if done:
                 log("      download concluído.")
                 break
@@ -257,7 +268,7 @@ def update_config(pod_id: str, ssh_user: str, proxy: str, api_key: str,
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Provisiona um pod RunPod do zero.")
-    ap.add_argument("--ssh-user", required=True, help="usuário SSH do pod (ex.: 1ij3i8bggxdgog-644121ce)")
+    ap.add_argument("--ssh-user", required=True, help="usuário SSH do pod (ex.: zl5w04rpocet2r-64412303)")
     ap.add_argument("--gpu-arch", default=None, help="arquitetura CUDA (auto-detecta se omitido)")
     ap.add_argument("--model-id", default=None, help="id do catálogo (ex.: qwen3.6-35b-a3b); sem ele, sugere pelo hardware")
     ap.add_argument("--model-url", default=None)

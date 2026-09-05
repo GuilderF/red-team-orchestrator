@@ -436,7 +436,7 @@ class AgentDriver:
         """Provisiona um pod (do zero) via scripts/provision_pod.py, em background."""
         ssh_user = (ssh_user or "").strip()
         if not ssh_user:
-            return {"error": "informe o usuário SSH do pod (ex.: 1ij3i8bggxdgog-644121ce)"}
+            return {"error": "informe o usuário SSH do pod (ex.: zl5w04rpocet2r-64412303)"}
         self.bus.publish({"type": "provision", "text": f"Provisionando pod {ssh_user} ..."})
         threading.Thread(target=self._do_provision, args=(ssh_user,), daemon=True).start()
         return {"state": "provisioning"}

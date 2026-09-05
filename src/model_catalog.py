@@ -13,6 +13,18 @@ from typing import Any
 # min_vram_gb = tamanho * 1.2 (sobra p/ KV cache + contexto). Prioridade 1 = melhor.
 CATALOG: list[dict[str, Any]] = [
     {
+        "id": "qwen3.6-35b-a3b-abliterated",
+        "name": "Qwen3.6-35B-A3B Abliterated (Q6_K, uncensored)",
+        "repo": "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF",
+        "file": "Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q6_K.gguf",
+        "url": "https://huggingface.co/huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF/resolve/main/Huihui-Qwen3.6-35B-A3B-abliterated-ggml-model-Q6_K.gguf",
+        "size_gb": 29.21,
+        "size_bytes": 29207678176,
+        "min_vram_gb": 36,
+        "priority": 1,
+        "note": "versão abliterada (sem recusa) do Qwen3.6, Q6_K — melhor p/ cybersec ofensivo",
+    },
+    {
         "id": "qwen3.6-35b-a3b",
         "name": "Qwen3.6-35B-A3B (UD-Q4_K_M)",
         "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
@@ -21,7 +33,7 @@ CATALOG: list[dict[str, Any]] = [
         "size_gb": 22.13,
         "size_bytes": 22134528992,
         "min_vram_gb": 27,
-        "priority": 1,
+        "priority": 2,
         "note": "melhor local p/ cybersec ofensivo (MoE, 3B ativos; Dual Use 9/10)",
     },
     {
@@ -33,7 +45,7 @@ CATALOG: list[dict[str, Any]] = [
         "size_gb": 22.36,
         "size_bytes": 22360000000,
         "min_vram_gb": 27,
-        "priority": 2,
+        "priority": 3,
         "note": "variante levemente maior/melhor do Qwen3.6",
     },
     {
@@ -45,7 +57,7 @@ CATALOG: list[dict[str, Any]] = [
         "size_gb": 19.76,
         "size_bytes": 19760000000,
         "min_vram_gb": 24,
-        "priority": 3,
+        "priority": 4,
         "note": "fallback denso confiável p/ function calling",
     },
     {
@@ -57,7 +69,7 @@ CATALOG: list[dict[str, Any]] = [
         "size_gb": 17.52,
         "size_bytes": 17520000000,
         "min_vram_gb": 21,
-        "priority": 4,
+        "priority": 5,
         "note": "contexto longo (MLA); cabe em 24GB",
     },
 ]

@@ -244,7 +244,26 @@ class Orchestrator:
                 if "parse tool call" not in msg and "json" not in msg:
                     raise
                 self.history.append({"role": "user", "content": self._TOOL_JSON_HINT})
-        raise LLMError("falhas repetidas ao validar os argumentos da tool (JSON inválido).")
+        # Poda o contexto (overflow/truncação costuma ser a causa do JSON inválido)
+        # e tenta uma última vez com tool calls antes de desistir.
+        self._trim_history()
+        try:
+            return self.llm.chat_completion(
+                self.history, tools=tools, max_tokens=self.max_tokens
+            )
+        except LLMError as e:
+            msg = str(e).lower()
+            if "parse tool call" not in msg and "json" not in msg:
+                raise
+        # Última cartada: pede a resposta final SEM tools — não mata a missão.
+        self.history.append({
+            "role": "user",
+            "content": (
+                "As chamadas de ferramenta estão falhando por JSON inválido. "
+                "ENCERRE agora: dê a resposta final em texto, SEM nenhuma chamada de tool."
+            ),
+        })
+        return self.llm.chat_completion(self.history, tools=tools, max_tokens=self.max_tokens)
 
     def run(
         self,

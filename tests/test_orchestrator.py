@@ -266,6 +266,28 @@ class TestReActLoop(unittest.TestCase):
             any(m["role"] == "user" and "JSON" in m["content"] for m in orch.history)
         )
 
+    def test_chat_recovers_after_repeated_json_failures(self):
+        # Modelo degradado que falha o JSON 4x seguidas: o _chat deve podar o
+        # contexto, pedir a resposta final sem tools e RECUPERAR (não matar a missão).
+        gate = _armed_gate()
+        registry = ToolRegistry(gate)
+
+        class DegradedLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def chat_completion(self, messages, tools=None, **kw):
+                self.calls += 1
+                if self.calls <= 4:
+                    raise LLMError("HTTP 500: Failed to parse tool call arguments as JSON")
+                return {"content": "DONE", "tool_calls": []}
+
+        llm = DegradedLLM()
+        orch = Orchestrator(llm, registry, "sys", max_steps=10)
+        result = orch.run("objetivo", gate)
+        self.assertEqual(result["final"], "DONE")
+        self.assertGreater(llm.calls, 3)  # tentou além do limite normal de 3
+
     def test_does_not_retry_unrelated_error(self):
         # Erros que NÃO são de parse de JSON devem propagar (sem retry).
         gate = _armed_gate()

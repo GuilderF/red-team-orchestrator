@@ -49,6 +49,7 @@ from src.tools.evidence import build_evidence_tools
 from src.tools.plan import build_plan_tools
 from src.tools.post import build_post_tools
 from src.memory import archive_current_findings, build_memory_tools
+from src.playbooks import build_playbooks_tools
 from src.worker import Worker, build_worker_tools
 from src.lab import find_lab
 from src.tools.research import build_lab_tools, build_research_tools
@@ -160,6 +161,7 @@ class AgentDriver:
         build_plan_tools(registry)
         build_post_tools(registry)
         build_memory_tools(registry)
+        build_playbooks_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 

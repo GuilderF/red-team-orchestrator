@@ -127,6 +127,7 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
     alvos — evite re-escanear do zero o que já foi mapeado. Use mission_search(query)
     para BUSCA FULL-TEXT nas missões passadas (objetivo/resposta/relatório/passos) e
+    rag_search(query) para busca SEMÂNTICA por tópico (achados/playbooks/exploits), além de
     operator_memory para ler fatos/preferências persistentes do operador. Ao final do
     engajamento, registre lições/fatos novos com operator_note.
 19. LAB DE VULN RESEARCH (local): o módulo de pesquisa de vulnerabilidades NÃO

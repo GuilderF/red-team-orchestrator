@@ -58,6 +58,7 @@ from src.tools.shodan import build_shodan_tools
 from src.tools.exploit import build_exploit_tools
 from src.tools.variant import build_variant_tools
 from src.subagent import build_agent_tools
+from src.rag import build_rag_tools
 from src.worker import Worker, build_worker_tools
 from src.lab import find_lab
 from src.tools.research import build_lab_tools, build_research_tools
@@ -178,6 +179,7 @@ class AgentDriver:
         build_exploit_tools(registry)
         build_variant_tools(registry)
         build_agent_tools(registry, base_llm, self.gate)
+        build_rag_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 

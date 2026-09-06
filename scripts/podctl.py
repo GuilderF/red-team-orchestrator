@@ -20,8 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-POD_ID = "zl5w04rpocet2r"
-SSH_USER = "zl5w04rpocet2r-64412303"
+POD_ID = "enlfjhiquwdhj7"
+SSH_USER = "enlfjhiquwdhj7-6441231b"
 SSH_KEY = str(Path.home() / ".ssh" / "id_ed25519")
 API_KEY_FILE = Path.home() / ".redteam" / "runpod_api_key"
 GRAPHQL_URL = "https://api.runpod.io/graphql"

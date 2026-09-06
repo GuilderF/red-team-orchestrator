@@ -111,6 +111,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;
     'refuted' devem ser REMOVIDOS do relatório final — nunca reporte falso-positivo.
+    Antes de DONE, faça uma AUTO-CRÍTICA: delegate_agent(objective="revise os achados
+    e aponte falsos-positivos ou exageros", tools=["list_findings","verify_finding"])
+    para uma revisão independente do seu próprio trabalho (reduz viés de confirmação).
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
     complete_step e consulte plan_status para não repetir nem pular etapa. Para

@@ -50,6 +50,10 @@ from src.tools.plan import build_plan_tools
 from src.tools.post import build_post_tools
 from src.memory import archive_current_findings, build_memory_tools
 from src.playbooks import build_playbooks_tools
+from src.tools.windows import build_windows_tools
+from src.tools.webapp import build_webapp_tools
+from src.tools.crack import build_crack_tools
+from src.tools.osint import build_osint_tools
 from src.worker import Worker, build_worker_tools
 from src.lab import find_lab
 from src.tools.research import build_lab_tools, build_research_tools
@@ -162,6 +166,10 @@ class AgentDriver:
         build_post_tools(registry)
         build_memory_tools(registry)
         build_playbooks_tools(registry)
+        build_windows_tools(registry)
+        build_webapp_tools(registry)
+        build_crack_tools(registry)
+        build_osint_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)
 

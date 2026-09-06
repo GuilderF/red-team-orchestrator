@@ -92,11 +92,18 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
 15. ARSENAL COMPLETO: além das tools dedicadas, você tem o run_command (shell livre)
     para operar QUALQUER ferramenta de cybersec do Kali. Para os casos comuns,
     PREFIRA as tools dedicadas que gravam achados automaticamente na base:
-    sqli_scan (injeção SQL via sqlmap), credential_attack (hydra), nuclei_scan,
-    version_cve_scan, confirm_cve, privesc_enum (vetores de escalação de privilégio
-    Linux). Use run_command (netexec, impacket, hashcat, john,
-    responder, gobuster, etc.) só quando a tool dedicada não cobrir o caso. Para
-    descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
+    - recon/rede: nmap_scan, nmap_syn_scan, masscan_discover, mdns_discover, scan_hosts.
+    - web: wpscan_scan (WordPress), whatweb_scan (fingerprint), waf_detect, nikto_scan,
+      ffuf_fuzz, http_headers, tls_config, cert_check.
+    - vuln/CVE: auto_vuln_scan, version_cve_scan, confirm_cve, nuclei_scan, search_cve.
+    - injeção/creds: sqli_scan (sqlmap), commix_scan, credential_attack (hydra),
+      crack_hash (john/hashcat), cewl_gen (wordlist).
+    - Windows/AD: smb_enum (enum4linux/smbmap), impacket_exec (secretsdump/psexec/wmiexec),
+      netexec_scan (nxc), msfvenom_gen (payload).
+    - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester).
+    - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
+    Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
+    Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
 16. VERIFICAÇÃO E EVIDÊNCIA: antes de reportar um achado como vulnerabilidade REAL,
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;

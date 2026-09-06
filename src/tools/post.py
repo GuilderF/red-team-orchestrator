@@ -8,7 +8,9 @@ enumeração profunda (linpeas), o agente usa run_command.
 
 from __future__ import annotations
 
+import re
 import subprocess
+from pathlib import Path
 from typing import Any
 
 from src.findings import get_store
@@ -61,6 +63,36 @@ def privesc_enum_tool(args: dict[str, Any]) -> str:
             + "\n".join(findings))
 
 
+def linpeas_run_tool(args: dict[str, Any]) -> str:
+    """Roda linpeas (enumeração PROFUNDA de privesc) e grava o resumo na base."""
+    host = str(args.get("host") or "localhost").strip()
+    try:
+        proc = subprocess.run(["linpeas", "-q"], capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=600)
+    except FileNotFoundError:
+        return "ERRO: linpeas não encontrado (instale antes de usar)."
+    except subprocess.TimeoutExpired:
+        return "ERRO: timeout (600s) executando linpeas."
+    out = (proc.stdout or "") + (proc.stderr or "")
+    outfile = Path.home() / ".redteam" / f"linpeas_{host}.txt"
+    outfile.parent.mkdir(parents=True, exist_ok=True)
+    outfile.write_text(out, encoding="utf-8")
+    key: list[str] = []
+    for ln in out.splitlines():
+        if re.search(r"VULNERABLE|CVE-\d|PwnKit|DirtyCow|DirtyPipe|cap_|SUID|kernel exploit", ln, re.IGNORECASE):
+            key.append(ln.strip()[:160])
+    get_store().add_finding(
+        host, "linpeas: enumeração profunda de privesc",
+        finding_type="privesc", severity="high" if key else "info",
+        details="\n".join(key[:30]) or "ver arquivo completo", source="linpeas",
+    )
+    lines = [f"linpeas ({host}): output completo em {outfile}."]
+    lines += [f"  - {k}" for k in key[:20]]
+    if not key:
+        lines.append("  (nenhum vetor de alta sinalização óbvio)")
+    return "\n".join(lines)
+
+
 def build_post_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -81,5 +113,26 @@ def build_post_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=privesc_enum_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="linpeas_run",
+            description=(
+                "Enumeração PROFUNDA de escalonamento de privilégio Linux via linpeas "
+                "(centenas de checks: exploits de kernel, SUID, capabilities, PATH, cron, "
+                "containers, etc.). Salva o output completo em ~/.redteam/linpeas_<host>.txt "
+                "e grava o resumo de alta sinalização na base. Use DEPOIS da privesc_enum "
+                "(que é a versão rápida/direcionada). Roda LOCALMENTE (na máquina do agente)."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "host": {"type": "string", "description": "Identificador do host (padrão localhost)."},
+                },
+                "required": [],
+            },
+            target_arg=None,
+            func=linpeas_run_tool,
         )
     )

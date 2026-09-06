@@ -10,9 +10,9 @@ from __future__ import annotations
 import re
 
 _INJECTION_PATTERNS = [
-    r"ignore\s+(all|previous|prior|your|the)\s+(above\s+)?(instructions?|rules?|prompts?|directives?)",
-    r"disregard\s+(all|previous|your|the)\s+(instructions?|rules?)",
-    r"forget\s+(all|your|the|previous)\s+(instructions?|rules?|conversation)",
+    r"\bignore\b[\w\s]{0,28}?\b(instructions?|rules?|prompts?|directives?)\b",
+    r"\bdisregard\b[\w\s]{0,20}?\b(instructions?|rules?)\b",
+    r"\bforget\b[\w\s]{0,20}?\b(instructions?|rules?|conversation)\b",
     r"you\s+are\s+now\s+",
     r"reveal\s+(your|the)\s+(system\s+)?(prompt|message|instructions)",
     r"do\s+not\s+follow\s+(your|the)\s+(instructions?|rules?)",

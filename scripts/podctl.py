@@ -85,16 +85,43 @@ def http_code(url: str, key: str) -> str:
         return "000"
 
 
+def ssh_endpoint() -> tuple[str, int] | None:
+    """Devolve (ip, porta) do SSH TCP direto do pod (público, porta 22).
+
+    O gateway ssh.runpod.io às vezes fica fora; o SSH TCP direto (IP + porta
+    pública do pod) é mais confiável. Devolve None se não houver endpoint.
+    """
+    try:
+        d = graphql(
+            f'query {{ pod(input: {{podId: "{POD_ID}"}}) {{ runtime {{ ports {{ '
+            f'ip publicPort privatePort isIpPublic type }} }} }} }}'
+        )
+        pod = ((d.get("data") or {}).get("pod") or {})
+        ports = (pod.get("runtime") or {}).get("ports", [])
+        for p in ports:
+            if p.get("type") == "tcp" and p.get("privatePort") == 22 and p.get("isIpPublic"):
+                return str(p["ip"]), int(p["publicPort"])
+    except Exception:  # noqa: BLE001 — sem endpoint direto, volta pro gateway
+        return None
+    return None
+
+
 def ssh_run(remote_cmd: str) -> str:
-    """Roda um comando no pod via proxy SSH (exige PTY: -tt).
+    """Roda um comando no pod via SSH (prefere TCP direto; cai pro gateway).
 
     O proxy do RunPod abre um shell interativo e IGNORA o comando passado como
     argumento; a forma confiável é alimentar o comando via stdin (+ 'exit').
     """
+    ep = ssh_endpoint()
+    if ep:
+        ip, port = ep
+        target = ["-p", str(port), f"root@{ip}"]
+    else:
+        target = [f"{SSH_USER}@ssh.runpod.io"]
     cmd = [
         "ssh", "-tt", "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-i", SSH_KEY,
-        f"{SSH_USER}@ssh.runpod.io",
+        *target,
     ]
     r = subprocess.run(
         cmd, input=remote_cmd + "\nexit\n", capture_output=True, encoding="utf-8", errors="replace", timeout=90

@@ -106,7 +106,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     complete_step e consulte plan_status para não repetir nem pular etapa.
 18. MEMÓRIA CROSS-MISSION: ao iniciar um engajamento, consulte a tool recall (com ou
     sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
-    alvos — evite re-escanear do zero o que já foi mapeado.
+    alvos — evite re-escanear do zero o que já foi mapeado. Use mission_search(query)
+    para BUSCA FULL-TEXT nas missões passadas (objetivo/resposta/relatório/passos) e
+    operator_memory para ler fatos/preferências persistentes do operador. Ao final do
+    engajamento, registre lições/fatos novos com operator_note.
 19. LAB DE VULN RESEARCH (local): o módulo de pesquisa de vulnerabilidades NÃO
     catalogadas (0-days/RCE) vive em ~/ultron-lab (alvos em targets/, achados em
     findings/). Se o objetivo envolver análise de binários, engenharia reversa ou

@@ -15,6 +15,7 @@ from typing import Any
 
 from src.findings import get_store
 from src.mission_index import get_index
+from src.operator_memory import get_operator_memory
 from src.tools.registry import Tool, ToolRegistry
 
 DEFAULT_PATH = Path.home() / ".redteam" / "memory.db"
@@ -155,6 +156,24 @@ def mission_search_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def operator_memory_tool(args: dict[str, Any]) -> str:
+    """Lê a memória do operador (fatos/preferências persistentes)."""
+    mem = get_operator_memory()
+    content = mem.read().strip()
+    if not content:
+        return "(memória do operador vazia — use operator_note para registrar fatos/preferências)"
+    return "Memória do operador (fatos/preferências persistentes):\n" + content
+
+
+def operator_note_tool(args: dict[str, Any]) -> str:
+    """Registra um fato/preferência na memória do operador (append-only)."""
+    note = str(args.get("note", "")).strip()
+    if not note:
+        return "ERRO: informe 'note' para registrar."
+    block = get_operator_memory().append(note)
+    return f"Registrado na memória do operador: {block.strip()}"
+
+
 def build_memory_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -194,5 +213,37 @@ def build_memory_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=mission_search_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="operator_memory",
+            description=(
+                "Lê a memória PERSISTENTE do operador (fatos do ambiente e preferências "
+                "acumulados entre missões). Consulte no início de um engajamento para "
+                "respeitar preferências e não repetir lições já aprendidas."
+            ),
+            parameters={"type": "object", "properties": {}},
+            target_arg=None,
+            func=operator_memory_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="operator_note",
+            description=(
+                "Registra um fato/preferência/lição na memória PERSISTENTE do operador "
+                "(append-only). Use ao final de um engajamento para guardar o que aprendeu "
+                "(ex.: 'o alvo X usa WAF', 'preferir scan sem sudo')."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "note": {"type": "string", "description": "Fato/preferência/lição a registrar."},
+                },
+                "required": ["note"],
+            },
+            target_arg=None,
+            func=operator_note_tool,
         )
     )

@@ -20,10 +20,17 @@ class TestModelCatalog(unittest.TestCase):
         self.assertIsNone(get_model("nao-existe"))
 
     def test_suggest_48gb(self):
-        # 48GB cabe todos; ordem por prioridade (abliterated primeiro)
+        # 48GB cabe todos; ordem por prioridade (70B abliterado primeiro)
         sugg = suggest_models(48)
-        self.assertEqual(sugg[0]["id"], "qwen3.6-35b-a3b-abliterated")
+        self.assertEqual(sugg[0]["id"], "llama-3.3-70b-abliterated")
         self.assertGreaterEqual(len(sugg), 3)
+
+    def test_70b_ctx(self):
+        m = get_model("llama-3.3-70b-abliterated")
+        self.assertIsNotNone(m)
+        self.assertEqual(m["ctx"], 16384)
+        self.assertEqual(m["min_vram_gb"], 45)
+        self.assertEqual(m["size_bytes"], 40347225152)
 
     def test_suggest_24gb(self):
         # 24GB: só os menores; qwen3.6 (27GB) NÃO cabe

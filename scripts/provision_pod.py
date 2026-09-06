@@ -152,7 +152,7 @@ API_KEY="${API_KEY:-%(api_key)s}"
 BIN="/workspace/llama.cpp/build/bin/llama-server"
 LOG="/tmp/server8888.log"
 PORT=8888
-CTX=32768
+CTX=%(ctx)s
 REASONING_BUDGET="${REASONING_BUDGET:-%(reasoning_budget)s}"
 REASONING_BUDGET_MSG="%(reasoning_budget_msg)s"
 
@@ -177,7 +177,7 @@ echo "started: $MODEL port $PORT (log $LOG)"
 
 def provision(ssh_user: str, model_url: str, model_file: str,
               arch: str, model_bytes: int, api_key: str, model_id: str,
-              reasoning_budget: int = 1024) -> None:
+              reasoning_budget: int = 1024, ctx: int = 32768) -> None:
     pod_id = pod_id_from(ssh_user)
     proxy = proxy_url(pod_id)
     hf = read_hf_token()
@@ -239,6 +239,7 @@ def provision(ssh_user: str, model_url: str, model_file: str,
         "api_key": api_key,
         "reasoning_budget": reasoning_budget,
         "reasoning_budget_msg": "Stop thinking now; provide your tool call or final answer immediately.",
+        "ctx": ctx,
     }
     b64 = remote_b64(sh)
     ssh_run(ssh_user, f"echo {b64} | base64 -d > /workspace/start.sh; chmod +x /workspace/start.sh; echo OK")
@@ -257,19 +258,20 @@ def provision(ssh_user: str, model_url: str, model_file: str,
     else:
         log("      ATENÇÃO: modelo ainda não respondeu (pode estar carregando na VRAM).")
 
-    update_config(pod_id, ssh_user, proxy, api_key, model_file, model_id, reasoning_budget)
+    update_config(pod_id, ssh_user, proxy, api_key, model_file, model_id, reasoning_budget, ctx)
     log("PRONTO. Pode usar o orquestrador/webui normalmente.")
 
 
 def update_config(pod_id: str, ssh_user: str, proxy: str, api_key: str,
-                  model_file: str, model_id: str, reasoning_budget: int = 1024) -> None:
+                  model_file: str, model_id: str, reasoning_budget: int = 1024,
+                  ctx: int = 32768) -> None:
     cfg_path = PROJECT / "config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     cfg.setdefault("pod", {})["id"] = pod_id
     cfg["pod"]["ssh_user"] = ssh_user
     cfg["server"]["remote_url"] = proxy
     cfg["server"]["api_key"] = api_key
-    cfg["server"]["context_size"] = 32768
+    cfg["server"]["context_size"] = ctx
     cfg["server"]["reasoning_budget"] = reasoning_budget
     cfg["models"] = {model_id: f"/workspace/{model_file}"}
     cfg["current_model"] = model_id
@@ -307,6 +309,7 @@ def main() -> int:
     model_file = args.model_file
     model_bytes = args.model_bytes
     model_id = "qwen3.6-35b-a3b"
+    ctx = 32768
     if args.model_id:
         m = get_model(args.model_id)
         if not m:
@@ -315,7 +318,8 @@ def main() -> int:
         model_url, model_file = m["url"], m["file"]
         model_bytes = m["size_bytes"]
         model_id = m["id"]
-        log(f"      modelo: {m['name']} ({m['size_gb']} GB)")
+        ctx = m.get("ctx", 32768)
+        log(f"      modelo: {m['name']} ({m['size_gb']} GB, ctx {ctx})")
     elif not model_url:
         vram = hw["vram_gb"] if hw["vram_gb"] else 99.0
         sugg = suggest_models(vram)
@@ -327,6 +331,7 @@ def main() -> int:
         model_url, model_file = top["url"], top["file"]
         model_bytes = top["size_bytes"]
         model_id = top["id"]
+        ctx = top.get("ctx", 32768)
         log(f"      usando o melhor que cabe: {top['name']}")
     else:
         model_bytes = model_bytes or DEFAULT_MODEL_BYTES
@@ -337,6 +342,7 @@ def main() -> int:
             args.ssh_user, model_url, model_file,
             arch, model_bytes or 0, api_key, model_id,
             reasoning_budget=args.reasoning_budget,
+            ctx=ctx,
         )
     except subprocess.TimeoutExpired as e:
         print(f"ERRO: timeout de SSH ({e})")

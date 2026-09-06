@@ -13,6 +13,19 @@ from typing import Any
 # min_vram_gb = tamanho * 1.2 (sobra p/ KV cache + contexto). Prioridade 1 = melhor.
 CATALOG: list[dict[str, Any]] = [
     {
+        "id": "llama-3.3-70b-abliterated",
+        "name": "Llama-3.3-70B-Instruct Abliterated (Q4_K_S, uncensored)",
+        "repo": "bartowski/Llama-3.3-70B-Instruct-abliterated-GGUF",
+        "file": "Llama-3.3-70B-Instruct-abliterated-Q4_K_S.gguf",
+        "url": "https://huggingface.co/bartowski/Llama-3.3-70B-Instruct-abliterated-GGUF/resolve/main/Llama-3.3-70B-Instruct-abliterated-Q4_K_S.gguf",
+        "size_gb": 40.35,
+        "size_bytes": 40347225152,
+        "min_vram_gb": 45,
+        "ctx": 16384,
+        "priority": 1,
+        "note": "70B denso abliterado (uncensored) — 23x o raciocínio ativo do MoE 3B; ctx 16k p/ caber em 45GB",
+    },
+    {
         "id": "qwen3.6-35b-a3b-abliterated",
         "name": "Qwen3.6-35B-A3B Abliterated (Q6_K, uncensored)",
         "repo": "huihui-ai/Huihui-Qwen3.6-35B-A3B-abliterated-MTP-GGUF",

@@ -3,7 +3,7 @@
 import unittest
 
 from src.gate import AuthorizationGate
-from src.subagent import run_subagent
+from src.subagent import build_agent_tools, run_subagent
 from src.tools.registry import Tool, ToolRegistry
 
 
@@ -54,6 +54,21 @@ class TestSubAgent(unittest.TestCase):
         final, status, _ = run_subagent(llm, reg, gate, "x", ["nao-existe"], max_steps=5)
         self.assertEqual(status, "error")
         self.assertIn("ERRO", final)
+
+
+class TestBuildAgentTools(unittest.TestCase):
+    def test_registers_with_coder(self):
+        gate = AuthorizationGate()
+        reg = ToolRegistry(gate)
+        build_agent_tools(reg, FakeLLM([]), gate, coder_llm=FakeLLM([]))
+        self.assertIn("delegate_agent", reg.names())
+        self.assertIn("develop_exploit", reg.names())
+
+    def test_registers_without_coder(self):
+        gate = AuthorizationGate()
+        reg = ToolRegistry(gate)
+        build_agent_tools(reg, FakeLLM([]), gate)
+        self.assertIn("develop_exploit", reg.names())
 
 
 if __name__ == "__main__":

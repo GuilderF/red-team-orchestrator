@@ -98,7 +98,8 @@ def develop_exploit_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
         "Ao obter SUCESSO, responda um resumo do que estava errado e como corrigiu."
     )
     final, status, _ = run_subagent(
-        ctx["llm"], ctx["registry"], ctx["gate"], objective,
+        ctx.get("coder_llm") or ctx["llm"],
+        ctx["registry"], ctx["gate"], objective,
         ["exploit_test", "write_file", "run_command"],
         max_steps=max_iter * 6,
         system_prompt=(
@@ -111,9 +112,13 @@ def develop_exploit_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
     return f"develop_exploit (status={status}):\n{final}"
 
 
-def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any) -> None:
-    """Registra a tool delegate_agent, com acesso ao llm/gate do orquestrador pai."""
-    ctx = {"llm": llm, "gate": gate, "registry": registry}
+def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any, coder_llm: Any | None = None) -> None:
+    """Registra delegate_agent + develop_exploit, com acesso ao llm/gate do pai.
+
+    `coder_llm` (opcional) é um modelo CODER dedicado — o develop_exploit usa ele
+    para escrever/depurar código (melhor que o modelo de chat principal).
+    """
+    ctx = {"llm": llm, "gate": gate, "registry": registry, "coder_llm": coder_llm or llm}
     registry.register(
         Tool(
             name="delegate_agent",

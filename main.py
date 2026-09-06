@@ -119,6 +119,10 @@ def main() -> int:
         base_url = f"http://{cfg['server']['host']}:{cfg['server']['port']}"
         system_prompt = ROE_SYSTEM_PROMPT
     llm = LLMClient(base_url=base_url, api_key=api_key)
+    coder_llm = None
+    coder_cfg = cfg.get("coder") or {}
+    if coder_cfg.get("enabled", True) and coder_cfg.get("base_url"):
+        coder_llm = LLMClient(base_url=coder_cfg["base_url"], api_key=api_key)
     gate = AuthorizationGate()
     registry = ToolRegistry(gate)
     build_network_tools(registry)
@@ -145,7 +149,7 @@ def main() -> int:
     build_shodan_tools(registry)
     build_exploit_tools(registry)
     build_variant_tools(registry)
-    build_agent_tools(registry, llm, gate)
+    build_agent_tools(registry, llm, gate, coder_llm=coder_llm)
     build_rag_tools(registry)
     worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
     build_worker_tools(registry, worker)

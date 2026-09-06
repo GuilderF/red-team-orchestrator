@@ -151,6 +151,10 @@ class AgentDriver:
         self.pod = cfg.get("pod") or {}
 
         base_llm = LLMClient(base_url=base_url, api_key=api_key)
+        coder_llm = None
+        coder_cfg = cfg.get("coder") or {}
+        if coder_cfg.get("enabled", True) and coder_cfg.get("base_url"):
+            coder_llm = LLMClient(base_url=coder_cfg["base_url"], api_key=api_key)
         self.llm = StreamingLLM(base_llm, self._on_delta, self._on_tokens)
 
         registry = ToolRegistry(self.gate)
@@ -178,7 +182,7 @@ class AgentDriver:
         build_shodan_tools(registry)
         build_exploit_tools(registry)
         build_variant_tools(registry)
-        build_agent_tools(registry, base_llm, self.gate)
+        build_agent_tools(registry, base_llm, self.gate, coder_llm=coder_llm)
         build_rag_tools(registry)
         worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
         build_worker_tools(registry, worker)

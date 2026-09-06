@@ -270,6 +270,73 @@ def sqli_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _parse_commix(out: str) -> list[str]:
+    """Linhas da saída do commix que CONFIRMAM injeção de comando.
+
+    Indicadores POSITIVOS apenas — o gotcha do sqlmap se repete no commix: a
+    negativa "...do not appear to be injectable" contém "appear to be injectable"
+    (sem 's') e "...might not be injectable" difere de "...might be injectable"
+    só por um 'not'. Por isso NUNCA casar "injectable" por substring. Usamos as
+    frases positivas exatas que o commix imprime ao detectar:
+      - "appears to be injectable" (checks.py: identificou parâmetro vulnerável)
+      - "might be injectable" (controller.py: heuristic basic / code injection)
+      - "possible OS:" (heuristic basic com OS inferido)
+    """
+    markers = ("appears to be injectable", "might be injectable", "possible os:")
+    return [ln.strip() for ln in out.splitlines() if any(m in ln.lower() for m in markers)]
+
+
+def commix_tool(args: dict[str, Any]) -> str:
+    """Roda commix (--batch) contra uma URL e grava command injection na base.
+
+    Detecção apenas (--batch --flush-session): confirma se o parâmetro é
+    injetável e grava um achado determinístico na findings store — NÃO abre
+    shell remoto nem faz deploy. `data` testa POST; `cookie` testa via cookie.
+    """
+    url = str(args.get("url") or "").strip()
+    if not url:
+        return "ERRO: informe 'url' (ex.: 'http://alvo/pagina.php?cmd=id')."
+    if not url.startswith(("http://", "https://")):
+        url = "http://" + url
+    cmd = ["commix", "--url", url, "--batch", "--flush-session"]
+    data = str(args.get("data", "")).strip()
+    if data:
+        cmd += ["--data", data]
+    cookie = str(args.get("cookie", "")).strip()
+    if cookie:
+        cmd += ["--cookie", cookie]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=900)
+    except FileNotFoundError:
+        return "ERRO: comando não encontrado: commix (instale antes de usar)."
+    except subprocess.TimeoutExpired:
+        return "ERRO: timeout (900s) executando commix"
+    out = (proc.stdout or "") + (proc.stderr or "")
+    lines = _parse_commix(out)
+    if not lines:
+        return f"commix: nenhuma injeção de comando detectada em {url}."
+    host = extract_host(url)
+    store = get_store()
+    param = ""
+    m = re.search(r"parameter\s+['\"]([^'\"]+)['\"]", out, re.IGNORECASE)
+    if m:
+        param = f" em '{m.group(1)}'"
+    details = "; ".join(lines[:4])
+    if len(details) > 500:
+        details = details[:500] + "..."
+    fid = store.add_finding(
+        host, "Command injection (commix)",
+        finding_type="command_injection", service="http", severity="critical",
+        details=f"alvo: {url}; {details}", source="commix",
+    )
+    recorded = 1 if fid is not None else 0
+    head = (
+        f"commix: injeção de comando DETECTADA{param} em {url} — "
+        f"{recorded} gravada na base."
+    )
+    return head + "\n" + "\n".join(f"  - {ln}" for ln in lines[:4])
+
+
 def build_vuln_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -326,6 +393,39 @@ def build_vuln_tools(registry: ToolRegistry) -> None:
             },
             target_arg="url",
             func=sqli_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="commix_scan",
+            description=(
+                "Detecção ATIVA de injeção de comando via commix (--batch) contra "
+                "uma URL com parâmetro (ex.: 'http://alvo/pagina.php?cmd=id'). Cobre "
+                "o vetor de command injection que scanners passivos/mapeamento de CVE "
+                "não pegam. Os resultados são gravados automaticamente na base. Use "
+                "'data' para testar POST e 'cookie' para testar via cookie. Detecção "
+                "apenas — NÃO abre shell remoto nem faz deploy de payload."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "URL com parâmetro injetável (ex.: 'http://alvo/pagina.php?cmd=id').",
+                    },
+                    "data": {
+                        "type": "string",
+                        "description": "Dados POST (ex.: 'cmd=id&x=1'). Opcional.",
+                    },
+                    "cookie": {
+                        "type": "string",
+                        "description": "Cookie de sessão (ex.: 'PHPSESSID=abc'). Opcional.",
+                    },
+                },
+                "required": ["url"],
+            },
+            target_arg="url",
+            func=commix_tool,
         )
     )
     registry.register(

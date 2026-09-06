@@ -10,8 +10,10 @@ from src.findings import init_store
 from src.gate import AuthorizationGate
 from src.tools.registry import ToolRegistry
 from src.tools.vuln import (
+    _parse_commix,
     _parse_sqlmap,
     build_vuln_tools,
+    commix_tool,
     nuclei_tool,
     parse_nuclei_jsonl,
     record_nuclei_findings,
@@ -117,6 +119,7 @@ class TestVulnToolsRegistered(unittest.TestCase):
         self.assertIn("nuclei_scan", reg.names())
         self.assertIn("search_cve", reg.names())
         self.assertIn("sqli_scan", reg.names())
+        self.assertIn("commix_scan", reg.names())
 
 
 class TestNucleiParser(unittest.TestCase):
@@ -224,6 +227,86 @@ class TestSqli(unittest.TestCase):
 
     def test_missing_url(self):
         self.assertIn("informe", sqli_tool({}))
+
+
+class TestCommix(unittest.TestCase):
+    def test_parse_vulnerable(self):
+        out = (
+            "The (URL) parameter 'cmd' appears to be injectable via "
+            "(results-based) classic command injection technique.\n"
+            "some noise line\n"
+        )
+        self.assertEqual(_parse_commix(out)[0], "The (URL) parameter 'cmd' appears to be injectable via "
+                                                 "(results-based) classic command injection technique.")
+
+    def test_parse_heuristic_possible_os(self):
+        out = ("Heuristic (basic) tests show that the (URL) parameter 'cmd' "
+               "might be injectable (possible OS: 'Unix-like').")
+        self.assertEqual(len(_parse_commix(out)), 1)
+
+    def test_parse_clean_negatives_not_matched(self):
+        # As negativas do commix contêm "injectable" — NÃO podem casar.
+        negatives = (
+            "All tested parameters do not appear to be injectable.",
+            "The (URL) parameter 'cmd' might not be injectable.",
+            "The (URL) parameter 'cmd' does not seem to be injectable.",
+        )
+        self.assertEqual(_parse_commix("\n".join(negatives)), [])
+
+    def test_builds_command(self):
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run("")) as m:
+            commix_tool({"url": "http://ex.com/p.php?cmd=id"})
+        cmd = m.call_args[0][0]
+        self.assertEqual(cmd[0], "commix")
+        self.assertIn("--url", cmd)
+        self.assertIn("http://ex.com/p.php?cmd=id", cmd)
+        self.assertIn("--batch", cmd)
+        self.assertIn("--flush-session", cmd)
+
+    def test_data_and_cookie_flags(self):
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run("")) as m:
+            commix_tool({"url": "http://ex.com/p", "data": "cmd=id", "cookie": "PHPSESSID=abc"})
+        cmd = m.call_args[0][0]
+        self.assertIn("--data", cmd)
+        self.assertIn("cmd=id", cmd)
+        self.assertIn("--cookie", cmd)
+        self.assertIn("PHPSESSID=abc", cmd)
+
+    def test_adds_scheme_when_missing(self):
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run("")) as m:
+            commix_tool({"url": "ex.com/p.php?cmd=id"})
+        cmd = m.call_args[0][0]
+        self.assertIn("http://ex.com/p.php?cmd=id", cmd)
+
+    def test_missing_url(self):
+        self.assertIn("informe", commix_tool({}))
+
+    def test_not_found(self):
+        with mock.patch("src.tools.vuln.subprocess.run", side_effect=FileNotFoundError):
+            out = commix_tool({"url": "http://ex.com/p.php?cmd=id"})
+        self.assertIn("não encontrado", out)
+        self.assertIn("commix", out)
+
+    def test_records_finding(self):
+        out = "The (URL) parameter 'cmd' appears to be injectable via (results-based) classic command injection technique."
+        store = mock.Mock()
+        store.add_finding.return_value = 1
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run(out)), \
+             mock.patch("src.tools.vuln.get_store", return_value=store):
+            res = commix_tool({"url": "http://ex.com/p.php?cmd=id"})
+        self.assertIn("DETECTADA", res)
+        self.assertIn("cmd", res)
+        store.add_finding.assert_called_once()
+        kwargs = store.add_finding.call_args.kwargs
+        self.assertEqual(kwargs["finding_type"], "command_injection")
+        self.assertEqual(kwargs["severity"], "critical")
+        self.assertEqual(kwargs["source"], "commix")
+
+    def test_clean(self):
+        out = "All tested parameters do not appear to be injectable."
+        with mock.patch("src.tools.vuln.subprocess.run", return_value=_fake_run(out)):
+            res = commix_tool({"url": "http://ex.com/p.php?cmd=id"})
+        self.assertIn("nenhuma injeção", res)
 
 
 if __name__ == "__main__":

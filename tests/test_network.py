@@ -103,6 +103,18 @@ class TestMasscanParsing(unittest.TestCase):
         reg = ToolRegistry(AuthorizationGate())
         build_network_tools(reg)
         self.assertIn("masscan_discover", reg.names())
+        self.assertIn("masscan_scan", reg.names())
+
+    def test_masscan_scan_output(self):
+        from unittest import mock
+        from src.tools import network
+        with mock.patch.object(network, "_run_masscan", return_value=(
+            "open tcp 80 192.168.18.1 1\nopen tcp 443 192.168.18.1 1\n", ""
+        )):
+            out = network.masscan_scan_tool({"target": "192.168.18.1", "ports": "1-1000"})
+        self.assertIn("192.168.18.1", out)
+        self.assertIn("tcp/80", out)
+        self.assertIn("tcp/443", out)
 
 
 class TestLocalNetworkParsing(unittest.TestCase):

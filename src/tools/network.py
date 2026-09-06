@@ -794,6 +794,36 @@ def masscan_discover_tool(args: dict[str, Any]) -> str:
     )
 
 
+def masscan_scan_tool(args: dict[str, Any]) -> str:
+    """Varredura de PORTAS rápida com masscan (alvo único, range configurável)."""
+    target = str(args.get("target", "")).strip()
+    ports = str(args.get("ports", "1-65535"))
+    try:
+        rate = int(args.get("rate", 10000))
+    except (TypeError, ValueError):
+        rate = 10000
+    rate = max(100, min(rate, 100000))
+    if not target:
+        return "ERRO: informe 'target' (host/IP/CIDR)."
+    stdout, stderr = _run_masscan(
+        ["masscan", target, "-p", ports, "--rate", str(rate), "--wait", "3", "-oL", "-"],
+        timeout=600,
+    )
+    if stdout.startswith("ERRO:"):
+        return stdout
+    live, portmap = _parse_masscan(stdout)
+    if not live:
+        hint = ""
+        if "FAIL" in stderr or "error" in stderr.lower():
+            hint = " (stderr: " + stderr.strip().splitlines()[-1] + ")"
+        return f"masscan_scan em {target} (portas {ports}): nenhuma porta aberta.{hint}"
+    lines = [f"masscan_scan {target} (portas {ports}, rate {rate}/s): "
+             f"{len(live)} host(s) com porta aberta:"]
+    for ip in live:
+        lines.append(f"  {ip}  [{', '.join(portmap[ip])}]")
+    return "\n".join(lines)
+
+
 def _parse_ip_addr(out: str) -> list[tuple[str, str, str]]:
     """(iface, host_ip, network_cidr) para interfaces IPv4 não-loopback."""
     result: list[tuple[str, str, str]] = []
@@ -923,6 +953,29 @@ def build_network_tools(registry: ToolRegistry) -> None:
             target_arg="target",
             discovery=True,
             func=masscan_discover_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="masscan_scan",
+            description=(
+                "Varredura de PORTAS rápida com masscan (SYN assíncrono) num alvo "
+                "(host ou CIDR). Padrão: range completo 1-65535 — muito mais rápido "
+                "que nmap_scan para port scan amplo. Retorna IPs + portas abertas. "
+                "Requer sudo (~/.redteam/sudo_pass). Depois de achar portas, use "
+                "nmap_syn_scan -sV para versão/serviço nas portas."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Host/IP/CIDR a varrer (ex.: '10.0.0.1' ou '10.0.0.0/24')."},
+                    "ports": {"type": "string", "description": "Range de portas (ex.: '1-65535', '22,80,443'). Padrão 1-65535."},
+                    "rate": {"type": "integer", "description": "Pacotes/segundo (100-100000). Padrão 10000."},
+                },
+                "required": ["target"],
+            },
+            target_arg="target",
+            func=masscan_scan_tool,
         )
     )
     registry.register(

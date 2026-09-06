@@ -33,12 +33,14 @@ class TestStartShReasoning(unittest.TestCase):
             "reasoning_budget": 1024,
             "reasoning_budget_msg": "Stop thinking now.",
             "ctx": 16384,
+            "cache": "q4_0",
         }
         self.assertIn('REASONING_BUDGET="${REASONING_BUDGET:-1024}"', sh)
         self.assertIn('REASONING_BUDGET_MSG="Stop thinking now."', sh)
         self.assertIn('--reasoning-budget "$REASONING_BUDGET"', sh)
         self.assertIn("CTX=16384", sh)
         self.assertIn('-c "$CTX"', sh)
+        self.assertIn("--cache-type-k q4_0 --cache-type-v q4_0", sh)
 
 
 if __name__ == "__main__":

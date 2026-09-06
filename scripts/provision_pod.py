@@ -168,7 +168,7 @@ nohup "$BIN" \\
   -c "$CTX" \\
   --reasoning-budget "$REASONING_BUDGET" \\
   --reasoning-budget-message "$REASONING_BUDGET_MSG" \\
-  --cache-type-k q8_0 --cache-type-v q8_0 \\
+  --cache-type-k %(cache)s --cache-type-v %(cache)s \\
   > "$LOG" 2>&1 &
 
 echo "started: $MODEL port $PORT (log $LOG)"
@@ -177,7 +177,8 @@ echo "started: $MODEL port $PORT (log $LOG)"
 
 def provision(ssh_user: str, model_url: str, model_file: str,
               arch: str, model_bytes: int, api_key: str, model_id: str,
-              reasoning_budget: int = 1024, ctx: int = 32768) -> None:
+              reasoning_budget: int = 1024, ctx: int = 32768,
+              cache: str = "q8_0") -> None:
     pod_id = pod_id_from(ssh_user)
     proxy = proxy_url(pod_id)
     hf = read_hf_token()
@@ -240,6 +241,7 @@ def provision(ssh_user: str, model_url: str, model_file: str,
         "reasoning_budget": reasoning_budget,
         "reasoning_budget_msg": "Stop thinking now; provide your tool call or final answer immediately.",
         "ctx": ctx,
+        "cache": cache,
     }
     b64 = remote_b64(sh)
     ssh_run(ssh_user, f"echo {b64} | base64 -d > /workspace/start.sh; chmod +x /workspace/start.sh; echo OK")
@@ -310,6 +312,7 @@ def main() -> int:
     model_bytes = args.model_bytes
     model_id = "qwen3.6-35b-a3b"
     ctx = 32768
+    cache = "q8_0"
     if args.model_id:
         m = get_model(args.model_id)
         if not m:
@@ -319,7 +322,8 @@ def main() -> int:
         model_bytes = m["size_bytes"]
         model_id = m["id"]
         ctx = m.get("ctx", 32768)
-        log(f"      modelo: {m['name']} ({m['size_gb']} GB, ctx {ctx})")
+        cache = m.get("cache", "q8_0")
+        log(f"      modelo: {m['name']} ({m['size_gb']} GB, ctx {ctx}, cache {cache})")
     elif not model_url:
         vram = hw["vram_gb"] if hw["vram_gb"] else 99.0
         sugg = suggest_models(vram)
@@ -332,6 +336,7 @@ def main() -> int:
         model_bytes = top["size_bytes"]
         model_id = top["id"]
         ctx = top.get("ctx", 32768)
+        cache = top.get("cache", "q8_0")
         log(f"      usando o melhor que cabe: {top['name']}")
     else:
         model_bytes = model_bytes or DEFAULT_MODEL_BYTES
@@ -343,6 +348,7 @@ def main() -> int:
             arch, model_bytes or 0, api_key, model_id,
             reasoning_budget=args.reasoning_budget,
             ctx=ctx,
+            cache=cache,
         )
     except subprocess.TimeoutExpired as e:
         print(f"ERRO: timeout de SSH ({e})")

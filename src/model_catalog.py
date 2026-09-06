@@ -21,9 +21,10 @@ CATALOG: list[dict[str, Any]] = [
         "size_gb": 40.35,
         "size_bytes": 40347225152,
         "min_vram_gb": 45,
-        "ctx": 16384,
+        "ctx": 32768,
+        "cache": "q4_0",
         "priority": 1,
-        "note": "70B denso abliterado (uncensored) — 23x o raciocínio ativo do MoE 3B; ctx 16k p/ caber em 45GB",
+        "note": "70B denso abliterado (uncensored) — 23x o raciocínio ativo do MoE 3B; ctx 32k + cache q4_0 p/ caber em 45GB",
     },
     {
         "id": "qwen3.6-35b-a3b-abliterated",

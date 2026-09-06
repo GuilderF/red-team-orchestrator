@@ -28,7 +28,8 @@ class TestModelCatalog(unittest.TestCase):
     def test_70b_ctx(self):
         m = get_model("llama-3.3-70b-abliterated")
         self.assertIsNotNone(m)
-        self.assertEqual(m["ctx"], 16384)
+        self.assertEqual(m["ctx"], 32768)
+        self.assertEqual(m["cache"], "q4_0")
         self.assertEqual(m["min_vram_gb"], 45)
         self.assertEqual(m["size_bytes"], 40347225152)
 

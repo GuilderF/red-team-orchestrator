@@ -18,6 +18,40 @@ DEFAULT_DIR = Path.home() / ".redteam" / "playbooks"
 
 _NAME_RE = re.compile(r"[^a-zA-Z0-9_-]")
 
+DEFAULT_PLAYBOOKS: dict[str, str] = {
+    "web-recon": (
+        "# Web Recon — reconhecimento de aplicação web\n\n"
+        "Fluxo padrão para um alvo web (HTTP/HTTPS). Rode em ordem.\n\n"
+        "1. http_headers(target) — cabeçalhos, servidor, WAF, cookies.\n"
+        "2. ffuf(url=..., wordlist=...) — enumeração de diretórios/arquivos.\n"
+        "3. nikto(target=...) — scan de CGI/versão/configs comuns.\n"
+        "4. sqli_scan(url=...) — se houver input/parâmetro, teste injeção SQL.\n"
+        "5. tls_config(target=...) — TLS fraco (SSLv2/3, TLS1.0, cifras).\n\n"
+        "Dica: registre cada achado com record_finding e distinga achado de hipótese.\n"
+    ),
+    "privesc-linux": (
+        "# Privesc Linux — escalação de privilégio\n\n"
+        "Fluxo para escalar privilégio num host Linux com acesso já estabelecido.\n\n"
+        "1. privesc_enum() — checks de alta sinalização (sudo NOPASSWD, capabilities,\n"
+        "   grupo docker, cron gravável, passwd/shadow gravável).\n"
+        "2. Para cada vetor, confirme manualmente (sudo -l, getcap -r /, docker ps).\n"
+        "3. Consulte GTFOBins para o binário/capability encontrado.\n\n"
+        "Dica: NUNCA rode `find / -perm -4000` cru (falso positivo). Use os checks\n"
+        "direcionados da privesc_enum.\n"
+    ),
+    "cve-chain": (
+        "# CVE Chain — versão → CVE → exploit\n\n"
+        "Fluxo para ir de um serviço detectado até o exploit público.\n\n"
+        "1. auto_vuln_scan(target) — nmap -sV + fingerprint→CVE + confirmação nuclei\n"
+        "   (uma única chamada).\n"
+        "2. Para o CVE confirmado, lookup_exploit(cve) — exploits públicos\n"
+        "   (Exploit-DB/Metasploit).\n"
+        "3. fetch_exploit(edb_id) — espelha e LÊ o fonte do exploit.\n"
+        "4. Para desenvolver PoC, draft_exploit(cve, target) — PoC comentado (NÃO executa).\n\n"
+        "Dica: confirme antes de afirmar — distinga 'candidato' de 'confirmado'.\n"
+    ),
+}
+
 
 class Playbooks:
     def __init__(self, directory: str | Path | None = None):

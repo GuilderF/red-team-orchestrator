@@ -4,7 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.playbooks import Playbooks
+from src.playbooks import DEFAULT_PLAYBOOKS, Playbooks
+
+
+class TestDefaultPlaybooks(unittest.TestCase):
+    def test_has_three_seeds(self):
+        self.assertEqual(set(DEFAULT_PLAYBOOKS), {"web-recon", "privesc-linux", "cve-chain"})
+        for name, content in DEFAULT_PLAYBOOKS.items():
+            self.assertTrue(content.strip(), f"{name} está vazio")
 
 
 class TestPlaybooks(unittest.TestCase):

@@ -103,7 +103,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     'refuted' devem ser REMOVIDOS do relatório final — nunca reporte falso-positivo.
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
-    complete_step e consulte plan_status para não repetir nem pular etapa.
+    complete_step e consulte plan_status para não repetir nem pular etapa. Para
+    fluxos RECORRENTES, use list_playbooks/load_playbook (web-recon, privesc-linux,
+    cve-chain) e siga o playbook; se um fluxo novo funcionou, salve com save_playbook.
 18. MEMÓRIA CROSS-MISSION: ao iniciar um engajamento, consulte a tool recall (com ou
     sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
     alvos — evite re-escanear do zero o que já foi mapeado. Use mission_search(query)

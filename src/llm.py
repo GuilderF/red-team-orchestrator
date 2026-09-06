@@ -31,6 +31,7 @@ class LLMClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.api_key = api_key
+        self.usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def _headers(self) -> dict[str, str]:
         h = {
@@ -42,6 +43,18 @@ class LLMClient:
         if self.api_key:
             h["Authorization"] = f"Bearer {self.api_key}"
         return h
+
+    def _accumulate(self, result: dict[str, Any]) -> dict[str, Any]:
+        u = result.get("usage") or {}
+        pt = int(u.get("prompt_tokens") or 0)
+        ct = int(u.get("completion_tokens") or 0)
+        self.usage_total["prompt_tokens"] += pt
+        self.usage_total["completion_tokens"] += ct
+        self.usage_total["total_tokens"] += pt + ct
+        return result
+
+    def get_usage(self) -> dict[str, int]:
+        return dict(self.usage_total)
 
     def chat_completion(
         self,
@@ -67,6 +80,8 @@ class LLMClient:
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
+        if on_delta is not None:
+            payload["stream_options"] = {"include_usage": True}
 
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -79,8 +94,8 @@ class LLMClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 if on_delta is None:
                     data = json.loads(resp.read().decode("utf-8"))
-                    return self._parse(data)
-                return self._parse_stream(resp, on_delta)
+                    return self._accumulate(self._parse(data))
+                return self._accumulate(self._parse_stream(resp, on_delta))
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:500]
             raise LLMError(f"HTTP {e.code}: {detail}") from e
@@ -97,12 +112,14 @@ class LLMClient:
             "content": message.get("content") or "",
             "reasoning_content": message.get("reasoning_content") or "",
             "tool_calls": message.get("tool_calls") or [],
+            "usage": data.get("usage") or {},
         }
 
     def _parse_stream(self, resp, on_delta: DeltaFn) -> dict[str, Any]:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tc_acc: dict[int, dict[str, str]] = {}
+        usage: dict[str, Any] = {}
         for raw in resp:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -118,6 +135,8 @@ class LLMClient:
                 delta = chunk["choices"][0].get("delta", {})
             except (KeyError, IndexError):
                 continue
+            if chunk.get("usage"):
+                usage = chunk["usage"]
             rc = delta.get("reasoning_content") or ""
             ct = delta.get("content") or ""
             if rc:
@@ -151,4 +170,5 @@ class LLMClient:
             "content": "".join(content_parts),
             "reasoning_content": "".join(reasoning_parts),
             "tool_calls": tool_calls,
+            "usage": usage,
         }

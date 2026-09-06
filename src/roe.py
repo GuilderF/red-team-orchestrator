@@ -135,7 +135,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     para BUSCA FULL-TEXT nas missões passadas (objetivo/resposta/relatório/passos) e
     rag_search(query) para busca SEMÂNTICA por tópico (achados/playbooks/exploits), além de
     operator_memory para ler fatos/preferências persistentes do operador. Ao final do
-    engajamento, registre lições/fatos novos com operator_note.
+    engajamento, registre lições/fatos novos com operator_note; se descobriu uma
+    sequência/técnica nova que funcionou, salve-a como playbook (save_playbook) — o
+    agente APRENDE e reusa, em vez de redescobrir do zero.
 19. LAB DE VULN RESEARCH (local): o módulo de pesquisa de vulnerabilidades NÃO
     catalogadas (0-days/RCE) vive em ~/ultron-lab (alvos em targets/, achados em
     findings/). Se o objetivo envolver análise de binários, engenharia reversa ou

@@ -60,6 +60,36 @@ DEFAULT_PLAYBOOKS: dict[str, str] = {
         "5. Se explorável: record_finding (0-day) + escreva o PoC (write_file) + exploit_test contra o lab.\n\n"
         "Dica: nem todo crash é explorável — julgue a primitiva (read/write, controle de PC) antes de reportar.\n"
     ),
+    "shodan-recon": (
+        "# Shodan Recon — busca com FILTROS (não é Google)\n\n"
+        "Shodan busca por filtros no formato 'filtro:valor' (SEM espaço), não por linguagem natural.\n\n"
+        "Sintaxe (do site do Shodan):\n"
+        "- Por padrão, só o campo `data` (o banner/resposta do serviço) é buscado.\n"
+        "- Valor com espaço vai entre ASPAS: org:\"SingTel Mobile\".\n"
+        "- Combine filtros: product:Apache country:br.\n\n"
+        "Filtros comuns:\n"
+        "- product:Apache        (software)\n"
+        "- version:2.4.49         (versão específica)\n"
+        "- port:3389              (porta)\n"
+        "- country:br             (código de país, 2 letras)\n"
+        "- city:Sao+Paulo         (cidade)\n"
+        "- org:\"Amazon.com\"        (organização)\n"
+        "- os:\"Windows Server\"     (sistema operacional)\n"
+        "- hostname:example.com   (hostname)\n"
+        "- net:192.168.0.0/24     (rede CIDR)\n"
+        "- http.title:\"login\"      (título HTTP)\n"
+        "- http.status:200        (status HTTP)\n"
+        "- http.waf:cloudflare    (WAF detectado)\n"
+        "- ssl:true               (tem SSL)\n"
+        "- ssh.type:...           (tipo de servidor SSH)\n\n"
+        "Mapeamento linguagem natural -> query:\n"
+        "- 'achar apache no brasil'   -> product:Apache country:br\n"
+        "- 'RDP exposto'              -> port:3389\n"
+        "- 'wordpress desatualizado'  -> http.title:wordpress (depois filtrar versão)\n"
+        "- 'webcams sem senha'        -> port:554 country:br\n\n"
+        "Importante: o filtro 'vuln:' NÃO está disponível no plano atual (restrito a planos superiores).\n"
+        "Fluxo: shodan_search(query=...) descobre IPs -> depois escaneie cada IP (nmap/auto_vuln_scan).\n"
+    ),
 }
 
 

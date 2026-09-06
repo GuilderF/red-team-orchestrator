@@ -85,16 +85,21 @@ def build_shodan_tools(registry: ToolRegistry) -> None:
         Tool(
             name="shodan_search",
             description=(
-                "Busca hosts na internet via Shodan (OSINT) por query e devolve "
-                "IPs/portas/banners (ex.: 'apache 2.4.49', 'port:23 country:br', "
-                "'product:nginx'). Use para DESCOBRIR alvos por serviço/versão/vuln "
-                "conhecida ANTES de escanear cada IP individualmente. Grava os hosts "
-                "como achados info na base. A chave é lida de ~/.redteam/shodan_token."
+                "Busca hosts na internet via Shodan (OSINT) e devolve IPs/portas/banners. "
+                "NÃO use linguagem natural (não é Google): use a sintaxe de filtros do Shodan "
+                "'filtro:valor' (sem espaço). Ex.: 'product:Apache' (software), 'port:3389' "
+                "(porta), 'country:br' (país, código de 2 letras), 'os:\"Windows Server\"' "
+                "(S.O.), 'org:\"Amazon.com\"' (organização), 'net:192.168.0.0/24' (rede), "
+                "'hostname:example.com', 'version:2.4.49'. Combine: 'product:Apache country:br'. "
+                "Valores com espaço vão entre ASPAS. Por padrão só o banner (data) é buscado — "
+                "para campos específicos use filtros: http.title:, http.status:, http.waf:, "
+                "ssl:, ssl.version:, ssh.type:, etc. O filtro 'vuln:' NÃO está disponível no "
+                "plano atual. Grava os hosts como achados info na base."
             ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Query Shodan (ex.: 'apache 2.4.49', 'port:3389')."},
+                    "query": {"type": "string", "description": "Query Shodan com filtros (ex.: 'product:Apache country:br', 'port:3389', 'http.title:\"login\"')."},
                     "limit": {"type": "integer", "description": "Máx. de hosts a devolver (default 10)."},
                 },
                 "required": ["query"],

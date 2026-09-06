@@ -60,7 +60,7 @@ class LLMClient:
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
-        temperature: float = 0.2,
+        temperature: float = 0.0,
         max_tokens: int = 2048,
         on_delta: DeltaFn | None = None,
     ) -> dict[str, Any]:

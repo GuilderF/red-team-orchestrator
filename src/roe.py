@@ -109,7 +109,8 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester), shodan_search.
     - exploit-dev: nvd_search (CVEs recentes), lookup_exploit/fetch_exploit (exploit
       público), draft_exploit (esqueleto de PoC), crash_analyze (fuzz→exploitabilidade),
-      exploit_test (validar PoC contra alvo LOCAL do lab).
+      exploit_test (validar PoC) e develop_exploit (ITERAR o PoC: testar→corrigir→
+      re-testar até funcionar). NÃO abandone um PoC que falhou — depure com develop_exploit.
     - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
     Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
     Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
@@ -120,6 +121,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     Antes de DONE, faça uma AUTO-CRÍTICA: delegate_agent(objective="revise os achados
     e aponte falsos-positivos ou exageros", tools=["list_findings","verify_finding"])
     para uma revisão independente do seu próprio trabalho (reduz viés de confirmação).
+    Para CONSISTÊNCIA de veredito: se o mesmo host der resultados DIFERENTES entre
+    execuções (uma hora 'vulnerável', outra 'não'), NÃO conclua no primeiro resultado —
+    re-escaneie e rode verify_finding antes de afirmar. O veredito final exige
+    CONFIRMAÇÃO (confirm_cve/verify_finding), nunca apenas a impressão de um scan.
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
     complete_step e consulte plan_status para não repetir nem pular etapa. Para

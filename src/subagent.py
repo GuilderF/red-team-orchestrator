@@ -78,6 +78,39 @@ def delegate_agent_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
     return f"Sub-agente concluído (status={status}):\n{final}"
 
 
+def develop_exploit_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    """Tool do orquestrador: itera um PoC até funcionar (testa -> corrige -> re-testa)."""
+    exploit = str(args.get("exploit") or "").strip()
+    target = str(args.get("target") or "127.0.0.1").strip()
+    port = str(args.get("port") or "").strip()
+    max_iter = int(args.get("max_iterations") or 5)
+    if not exploit:
+        return "ERRO: informe 'exploit' (caminho do PoC)."
+
+    objective = (
+        f"Faça o PoC em '{exploit}' FUNCIONAR contra {target}{':' + port if port else ''}. "
+        f"Itere até exploit_test devolver SUCESSO (exit 0), no máximo {max_iter} rodadas:\n"
+        "1. Rode exploit_test(exploit, target) e veja o erro (exit code + traceback).\n"
+        "2. Leia o PoC (run_command 'cat <arquivo>') e identifique o bug do erro.\n"
+        "3. Corrija o PoC com write_file (reescreva o arquivo inteiro corrigido).\n"
+        "4. Rode exploit_test de novo.\n"
+        "NÃO desista no primeiro erro — depure o traceback/mensagem e itere. "
+        "Ao obter SUCESSO, responda um resumo do que estava errado e como corrigiu."
+    )
+    final, status, _ = run_subagent(
+        ctx["llm"], ctx["registry"], ctx["gate"], objective,
+        ["exploit_test", "write_file", "run_command"],
+        max_steps=max_iter * 6,
+        system_prompt=(
+            "Você é um sub-agente de DESENVOLVIMENTO DE EXPLOIT. Seu único objetivo é "
+            "fazer o PoC funcionar por iteração: teste, leia o erro, corrija, re-teste. "
+            "Depure de verdade — NÃO desista no primeiro erro. Responda o resumo final.\n\n"
+            "TAREFA:\n{objective}"
+        ),
+    )
+    return f"develop_exploit (status={status}):\n{final}"
+
+
 def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any) -> None:
     """Registra a tool delegate_agent, com acesso ao llm/gate do orquestrador pai."""
     ctx = {"llm": llm, "gate": gate, "registry": registry}
@@ -106,5 +139,30 @@ def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any) -> None:
             },
             target_arg=None,
             func=lambda a: delegate_agent_tool(a, ctx),
+        )
+    )
+    registry.register(
+        Tool(
+            name="develop_exploit",
+            description=(
+                "Desenvolve/itera um PoC ou exploit até ele FUNCIONAR contra um alvo, "
+                "via um sub-agente que repete testar -> ler erro -> corrigir -> re-testar "
+                "(bounded). Use quando o PoC falha e você quer DEPURAR em vez de desistir. "
+                "'exploit' = caminho do PoC (em ~/.redteam/exploits/ ou ~/ultron-lab/); "
+                "'max_iterations' = rodadas de correção (default 5). NÃO abandone um PoC "
+                "que falhou sem antes tentar develop_exploit."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "exploit": {"type": "string", "description": "Caminho do PoC/exploit a iterar."},
+                    "target": {"type": "string", "description": "Alvo (default 127.0.0.1)."},
+                    "port": {"type": "string", "description": "Porta (opcional)."},
+                    "max_iterations": {"type": "integer", "description": "Máx. rodadas de correção (default 5)."},
+                },
+                "required": ["exploit"],
+            },
+            target_arg="target",
+            func=lambda a: develop_exploit_tool(a, ctx),
         )
     )

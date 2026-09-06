@@ -159,7 +159,7 @@ def main() -> int:
         model=cfg.get("current_model", ""),
         config={
             "max_steps": cfg["orchestrator"]["max_steps"],
-            "temperature": cfg["orchestrator"].get("temperature", 0.2),
+            "temperature": cfg["orchestrator"].get("temperature", 0.0),
             "max_tokens": cfg["orchestrator"].get("max_tokens", 2048),
             "context_size": cfg["server"].get("context_size", 16384),
             "thinking": True,

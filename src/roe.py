@@ -100,7 +100,7 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
       crack_hash (john/hashcat), cewl_gen (wordlist).
     - Windows/AD: smb_enum (enum4linux/smbmap), impacket_exec (secretsdump/psexec/wmiexec),
       netexec_scan (nxc), msfvenom_gen (payload).
-    - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester).
+    - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester), shodan_search.
     - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
     Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
     Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).

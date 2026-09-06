@@ -43,6 +43,7 @@ from src.tools.windows import build_windows_tools
 from src.tools.webapp import build_webapp_tools
 from src.tools.crack import build_crack_tools
 from src.tools.osint import build_osint_tools
+from src.tools.shodan import build_shodan_tools
 from src.worker import Worker, build_worker_tools
 from src.lab import find_lab
 from src.tools.research import build_lab_tools, build_research_tools
@@ -137,6 +138,7 @@ def main() -> int:
     build_webapp_tools(registry)
     build_crack_tools(registry)
     build_osint_tools(registry)
+    build_shodan_tools(registry)
     worker = Worker(base_url=f"http://{cfg['worker']['host']}:{cfg['worker']['port']}")
     build_worker_tools(registry, worker)
     # Lab de vuln research (local): lab_status sempre; RE + fuzz tools só se o lab existe.

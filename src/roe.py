@@ -101,6 +101,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     - Windows/AD: smb_enum (enum4linux/smbmap), impacket_exec (secretsdump/psexec/wmiexec),
       netexec_scan (nxc), msfvenom_gen (payload).
     - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester), shodan_search.
+    - exploit-dev: nvd_search (CVEs recentes), lookup_exploit/fetch_exploit (exploit
+      público), draft_exploit (esqueleto de PoC), crash_analyze (fuzz→exploitabilidade),
+      exploit_test (validar PoC contra alvo LOCAL do lab).
     - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
     Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
     Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).

@@ -50,6 +50,16 @@ DEFAULT_PLAYBOOKS: dict[str, str] = {
         "4. Para desenvolver PoC, draft_exploit(cve, target) — PoC comentado (NÃO executa).\n\n"
         "Dica: confirme antes de afirmar — distinga 'candidato' de 'confirmado'.\n"
     ),
+    "vuln-research": (
+        "# Vuln Research — identificar vulnerabilidade NOVA (0-day) e desenvolver PoC\n\n"
+        "Fluxo para achar bug não catalogado num binário local do lab (~/ultron-lab).\n\n"
+        "1. lab_status() — confirma que o lab existe.\n"
+        "2. bin_info + check_hardening + find_dangerous_calls — mapeia o binário e mitigações.\n"
+        "3. Escreva um harness (write_file) e fuzz_build → fuzz_run — caça crash.\n"
+        "4. fuzz_triage (ASAN) → crash_analyze (classe do bug, RIP controlado, disasm).\n"
+        "5. Se explorável: record_finding (0-day) + escreva o PoC (write_file) + exploit_test contra o lab.\n\n"
+        "Dica: nem todo crash é explorável — julgue a primitiva (read/write, controle de PC) antes de reportar.\n"
+    ),
 }
 
 

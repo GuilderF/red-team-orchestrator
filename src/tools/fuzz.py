@@ -13,6 +13,7 @@ Fluxo típico: write_file (harness C) -> fuzz_build -> fuzz_run -> fuzz_triage.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -176,6 +177,71 @@ def fuzz_triage_tool(args: dict[str, Any], lab_root: Path) -> str:
     return "Reprodução do crash (ASAN):\n" + out
 
 
+_BUG_RE = re.compile(r"ERROR: AddressSanitizer: ([a-z-]+)", re.IGNORECASE)
+_FRAME_RE = re.compile(r"#0\s+0x[0-9a-f]+\s+in\s+(\S+)")
+
+
+def _bug_class(asan: str) -> str:
+    m = _BUG_RE.search(asan)
+    return m.group(1) if m else "unknown"
+
+
+def _crash_frame(asan: str) -> str:
+    m = _FRAME_RE.search(asan)
+    return m.group(1) if m else "?"
+
+
+def crash_analyze_tool(args: dict[str, Any], lab_root: Path) -> str:
+    """Analisa um crash de fuzzing: classe do bug, local, registradores e exploitabilidade."""
+    target = _resolve(lab_root, str(args.get("target", "")))
+    if err := _require_file(target):
+        return err
+    crash = _resolve(lab_root, str(args.get("crash", "")))
+    if err := _require_file(crash):
+        return err
+
+    env = {**os.environ, "ASAN_OPTIONS": "abort_on_error=1:symbolize=1:detect_leaks=0"}
+    asan = _run([str(target), str(crash)], timeout=60, env=env)
+
+    gdb_out = ""
+    gdb = shutil.which("gdb")
+    if gdb:
+        gdb_out = _run(
+            [gdb, "-batch", "-nx",
+             "-ex", "set env ASAN_OPTIONS=abort_on_error=1",
+             "-ex", "run", "-ex", "bt 8",
+             "-ex", "info registers rip rsp rax rbx rcx rdx rsi rdi",
+             "-ex", "x/5i $rip",
+             "--args", str(target), str(crash)],
+            timeout=120,
+        )
+
+    bug = _bug_class(asan)
+    frame = _crash_frame(asan)
+    # Sinal de exploitabilidade: o registro RIP veio de um valor controlado?
+    rip_controlled = bool(re.search(r"rip\s+0x4141|rip\s+0x6161|rip\s+0x4242", gdb_out, re.IGNORECASE))
+    lines = [
+        "ANÁLISE DE CRASH — dados reunidos (o modelo deve julgar exploitabilidade e escrever o PoC).",
+        "",
+        f"Classe do bug (ASAN): {bug}",
+        f"Frame do crash: {frame}",
+        f"Sinal de RIP controlado (0x41/0x61): {'SIM' if rip_controlled else 'não detectado'}",
+        f"Arquivo de crash (entrada que dispara o bug): {crash}",
+        "",
+        "--- ASAN ---",
+        asan[:3000] or "(sem ASAN)",
+    ]
+    if gdb_out:
+        lines += ["", "--- gdb (registradores + disasm no ponto do crash) ---", gdb_out[:3000]]
+    lines += [
+        "",
+        "PRÓXIMO PASSO: registre o bug com record_finding (finding_type=0-day) e, se "
+        "explorável, escreva um PoC em ~/.redteam/exploits/ via write_file que reproduza "
+        "o crash (a entrada acima já é o trigger). Valide com exploit_test contra o lab.",
+    ]
+    return "\n".join(lines)
+
+
 def build_fuzz_tools(registry: ToolRegistry, lab_root: Path) -> None:
     """Registra as tools de fuzzing (fuzz_build, fuzz_run, fuzz_triage)."""
     lab_root = Path(lab_root)
@@ -227,5 +293,24 @@ def build_fuzz_tools(registry: ToolRegistry, lab_root: Path) -> None:
                 "crash": {"type": "string", "description": "Caminho do arquivo de crash (saída de fuzz_run)."},
             }, "required": ["target", "crash"]},
             func=lambda a, lr=lab_root: fuzz_triage_tool(a, lr),
+        )
+    )
+    registry.register(
+        Tool(
+            name="crash_analyze",
+            description=(
+                "Analisa um crash de fuzzing para EXPLOITABILIDADE: re-executa o crash "
+                "(relatório ASAN: classe do bug + stack trace) e roda gdb (backtrace, "
+                "registradores rip/rsp/rax e disasm no ponto do crash) para julgar se o "
+                "RIP é controlável (primitiva de hijack) ou se é leitura/escrita fora de "
+                "limite. Devolve os dados estruturados para o modelo avaliar e escrever o "
+                "PoC. Use DEPOIS do fuzz_triage para transformar um crash em um candidato "
+                "a 0-day."
+            ),
+            parameters={"type": "object", "properties": {
+                "target": {"type": "string", "description": "Binário fuzz target."},
+                "crash": {"type": "string", "description": "Caminho do arquivo de crash."},
+            }, "required": ["target", "crash"]},
+            func=lambda a, lr=lab_root: crash_analyze_tool(a, lr),
         )
     )

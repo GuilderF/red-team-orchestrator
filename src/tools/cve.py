@@ -12,6 +12,9 @@ import json
 import os
 import re
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Any
 
 from src.cve_db import query_by_product, query_cve
@@ -207,10 +210,10 @@ def fetch_exploit_tool(args: dict[str, Any]) -> str:
 
 
 def draft_exploit_tool(args: dict[str, Any]) -> str:
-    """Reúne contexto (CVE + exploits públicos) e orienta o rascunho de um PoC.
+    """Reúne contexto (CVE + exploits públicos) e GERA um esqueleto de PoC em disco.
 
-    NÃO executa nada: o modelo escreve o PoC via run_command e a execução fica
-    para revisão manual do operador.
+    NÃO executa nada: escreve um PoC comentado em ~/.redteam/exploits/<CVE>.py
+    para o modelo completar; a execução fica para revisão manual do operador.
     """
     cve = str(args.get("cve") or "").strip()
     if not cve:
@@ -259,6 +262,29 @@ def draft_exploit_tool(args: dict[str, Any]) -> str:
         "Baseie-se no exploit público se existir; senão, monte um esqueleto a partir",
         "da descrição. NÃO execute o PoC — a execução exige revisão manual.",
     ]
+
+    # Gera o esqueleto de PoC em disco (comentado, sem lógica — o modelo completa).
+    poc_path = os.path.join(_EXPLOIT_DIR, f"{cve.upper()}.py")
+    skeleton = (
+        f"#!/usr/bin/env python3\n"
+        f"# PoC esqueleto para {cve.upper()} — GERADO por draft_exploit (nada foi executado).\n"
+        f"# CVE: {cve_block}\n"
+        f"# Exploits públicos: {pub_block}\n"
+        f"#\n"
+        f"# TODO: implemente a lógica do exploit (baseado na descrição e no exploit público).\n"
+        f"import sys\n\n\n"
+        f"def main():\n"
+        f"    target = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'\n"
+        f"    # TODO: exploit logic\n"
+        f"    print(f'[!] PoC {cve.upper()} — implementar lógica')\n\n\n"
+        f"if __name__ == '__main__':\n"
+        f"    main()\n"
+    )
+    with open(poc_path, "w", encoding="utf-8") as f:
+        f.write(skeleton)
+    out.append(f"\nEsqueleto de PoC gravado em: {poc_path} "
+               "(complete a lógica; NÃO execute sem revisão).")
+
     return "\n".join(out)
 
 
@@ -320,6 +346,47 @@ def version_cve_scan_tool(args: dict[str, Any]) -> str:
     )
     if err:
         lines.append(f"(confirmação via nuclei indisponível: {err})")
+    return "\n".join(lines)
+
+
+def nvd_search_tool(args: dict[str, Any]) -> str:
+    """Busca CVEs recentes AO VIVO na NVD (complementa a base local, que é snapshot)."""
+    query = str(args.get("query") or "").strip()
+    limit = int(args.get("limit") or 10)
+    if not query:
+        return "ERRO: informe 'query' (ex.: 'nginx', 'log4j', 'wordpress')."
+    url = ("https://services.nvd.nist.gov/rest/json/cves/2.0?"
+           f"keywordSearch={urllib.parse.quote(query)}&resultsPerPage={limit}")
+    req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return f"ERRO NVD HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}"
+    except Exception as e:  # noqa: BLE001
+        return f"ERRO ao consultar a NVD: {e}"
+
+    vulns = data.get("vulnerabilities", [])
+    if not vulns:
+        return f"nvd_search '{query}': nenhuma CVE encontrada."
+    # ordena por data de publicação (mais recente primeiro)
+    vulns.sort(key=lambda v: (v.get("cve", {}).get("published") or ""), reverse=True)
+    lines = [f"nvd_search '{query}': {len(vulns)} CVE(s) (mais recentes primeiro):"]
+    for v in vulns:
+        cve = v.get("cve", {})
+        cid = cve.get("id", "?")
+        desc = ""
+        for d in cve.get("descriptions", []):
+            if d.get("lang") == "en":
+                desc = d.get("value", "")[:180]
+                break
+        sev, score = "-", None
+        for m in (cve.get("metrics") or {}).get("cvssMetricV31", []):
+            cd = m.get("cvssData", {})
+            score = cd.get("baseScore")
+            sev = cd.get("baseSeverity") or "-"
+            break
+        lines.append(f"  - {cid} [{sev}, {score}] {desc}")
     return "\n".join(lines)
 
 
@@ -437,9 +504,9 @@ def build_cve_tools(registry: ToolRegistry) -> None:
             name="draft_exploit",
             description=(
                 "Reúne o contexto para rascunhar um PoC de uma CVE: detalhes da "
-                "base local + exploits públicos (Exploit-DB). NÃO executa nada — "
-                "orienta o modelo a escrever um PoC comentado em "
-                "~/.redteam/exploits/<CVE>.py via run_command, para revisão manual."
+                "base local + exploits públicos (Exploit-DB), e GERA um esqueleto de "
+                "PoC comentado em ~/.redteam/exploits/<CVE>.py para o modelo completar. "
+                "NÃO executa nada — a execução exige revisão manual."
             ),
             parameters={
                 "type": "object",
@@ -451,5 +518,27 @@ def build_cve_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=draft_exploit_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="nvd_search",
+            description=(
+                "Busca CVEs RECENTES ao vivo na NVD (NIST) por palavra-chave/produto — "
+                "complementa o cve_lookup (base local, snapshot). Use para achar "
+                "vulnerabilidades NOVAS de um produto que ainda não estão na base local. "
+                "Devolve CVE-ID + severidade + descrição. Não confirma no alvo — depois "
+                "valide com confirm_cve/nuclei."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Palavra-chave/produto (ex.: 'nginx', 'log4j')."},
+                    "limit": {"type": "integer", "description": "Máx. de CVEs (default 10)."},
+                },
+                "required": ["query"],
+            },
+            target_arg=None,
+            func=nvd_search_tool,
         )
     )

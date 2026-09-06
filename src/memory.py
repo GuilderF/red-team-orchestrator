@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from src.findings import get_store
+from src.mission_index import get_index
 from src.tools.registry import Tool, ToolRegistry
 
 DEFAULT_PATH = Path.home() / ".redteam" / "memory.db"
@@ -136,6 +137,24 @@ def recall_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def mission_search_tool(args: dict[str, Any]) -> str:
+    """Busca full-text nas missões passadas (objective/final/report)."""
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return "ERRO: informe 'query' para buscar nas missões passadas."
+    hits = get_index().search(query)
+    if not hits:
+        return f"Nenhuma missão passada menciona '{query}'."
+    lines = [f"{len(hits)} missão(ões) passada(s) menciona(m) '{query}':"]
+    for i, h in enumerate(hits, 1):
+        obj = (h["objective"] or "").strip()[:120]
+        snippet = ((h["final"] or h["report"] or "").strip())[:200]
+        lines.append(f"{i}. {obj}")
+        if snippet:
+            lines.append(f"   {snippet}")
+    return "\n".join(lines)
+
+
 def build_memory_tools(registry: ToolRegistry) -> None:
     registry.register(
         Tool(
@@ -155,5 +174,25 @@ def build_memory_tools(registry: ToolRegistry) -> None:
             },
             target_arg=None,
             func=recall_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="mission_search",
+            description=(
+                "Busca full-text nas missões PASSADAS (objective/resposta/relatório). "
+                "Passe 'query' (ex.: 'postgresql', '192.168.15.25', 'sqli') para achar "
+                "engajamentos anteriores que mencionam o termo. Use para não repetir "
+                "trabalho e reaproveitar o que já foi descoberto."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Termo a buscar nas missões passadas."},
+                },
+                "required": ["query"],
+            },
+            target_arg=None,
+            func=mission_search_tool,
         )
     )

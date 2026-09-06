@@ -1,0 +1,60 @@
+"""Testes dos sub-agentes (delegate_agent / run_subagent)."""
+
+import unittest
+
+from src.gate import AuthorizationGate
+from src.subagent import run_subagent
+from src.tools.registry import Tool, ToolRegistry
+
+
+class FakeLLM:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def chat_completion(self, messages, tools=None, max_tokens=1024):
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+def _registry():
+    gate = AuthorizationGate()
+    gate.declare_objective("teste")
+    gate.confirm_objective()
+    reg = ToolRegistry(gate)
+    reg.register(Tool(name="probe", description="probe",
+                      parameters={"type": "object", "properties": {}},
+                      target_arg=None, func=lambda a: "probe:ok"))
+    reg.register(Tool(name="secret", description="secret",
+                      parameters={"type": "object", "properties": {}},
+                      target_arg=None, func=lambda a: "secret:ok"))
+    return gate, reg
+
+
+class TestSubAgent(unittest.TestCase):
+    def test_subset_filters(self):
+        gate, reg = _registry()
+        sub = reg.subset(["probe"])
+        self.assertEqual(sub.names(), ["probe"])
+        self.assertNotIn("secret", sub.names())
+
+    def test_run_subagent_returns_final(self):
+        gate, reg = _registry()
+        llm = FakeLLM([
+            {"content": "", "tool_calls": [{"function": {"name": "probe", "arguments": "{}"}}]},
+            {"content": "resumo final do host", "tool_calls": []},
+        ])
+        final, status, _ = run_subagent(llm, reg, gate, "recon do host X", ["probe"], max_steps=5)
+        self.assertEqual(final, "resumo final do host")
+        self.assertEqual(status, "done")
+
+    def test_run_subagent_unknown_tools(self):
+        gate, reg = _registry()
+        llm = FakeLLM([])
+        final, status, _ = run_subagent(llm, reg, gate, "x", ["nao-existe"], max_steps=5)
+        self.assertEqual(status, "error")
+        self.assertIn("ERRO", final)
+
+
+if __name__ == "__main__":
+    unittest.main()

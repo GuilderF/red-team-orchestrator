@@ -116,6 +116,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     complete_step e consulte plan_status para não repetir nem pular etapa. Para
     fluxos RECORRENTES, use list_playbooks/load_playbook (web-recon, privesc-linux,
     cve-chain) e siga o playbook; se um fluxo novo funcionou, salve com save_playbook.
+    Para trabalho INDEPENDENTE e auto-contido (recon de um host isolado, análise de um
+    CVE específico, geração de relatório parcial), use delegate_agent(objective, tools=[...])
+    — um sub-agente com toolset restrito e contexto próprio executa a subtarefa e devolve
+    um resumo, sem poluir o contexto nem gastar passos do loop principal.
 18. MEMÓRIA CROSS-MISSION: ao iniciar um engajamento, consulte a tool recall (com ou
     sem 'host') para reaproveitar o que missões anteriores já descobriram sobre os
     alvos — evite re-escanear do zero o que já foi mapeado. Use mission_search(query)

@@ -107,6 +107,15 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools)
 
+    def subset(self, names: list[str]) -> "ToolRegistry":
+        """Devolve um novo registry com apenas as tools nomeadas (mesmo gate)."""
+        sub = ToolRegistry(self.gate)
+        for n in names:
+            t = self._tools.get(n)
+            if t is not None:
+                sub.register(t)
+        return sub
+
     def to_openai_schema(self) -> list[dict[str, Any]]:
         """Schema no formato OpenAI tools, para enviar ao llama-server."""
         return [

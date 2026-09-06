@@ -285,6 +285,7 @@ class AgentDriver:
             except GateError:
                 return {"error": "não há missão concluída para continuar"}
             self._cancel_event.clear()
+            self._resume_count = 0  # follow-up ganha cota nova de auto-retomada
             self._publish_state()
             threading.Thread(
                 target=self._run, args=(message,), kwargs={"resume": True}, daemon=True
@@ -359,7 +360,27 @@ class AgentDriver:
             ).start()
             return {"state": "RUNNING"}
 
+    def _ensure_running(self, objective: str) -> None:
+        """Defensivo: garante que o gate está RUNNING antes de rodar a missão.
+
+        Evita "Execução de ferramentas bloqueada no estado DONE" quando uma
+        corrida entre o mark_done() de uma missão concluída e o resume() de um
+        follow-up deixa o gate em DONE no momento do dispatch.
+        """
+        if self.gate.is_running:
+            return
+        try:
+            if self.gate.state.value == "DONE":
+                self.gate.resume()
+            elif self.gate.state.value in ("IDLE", "OBJECTIVE_CONFIRMING"):
+                if not self.gate.objective:
+                    self.gate.declare_objective(objective)
+                self.gate.confirm_objective()
+        except GateError:
+            pass
+
     def _run(self, objective: str, resume: bool = False) -> None:
+        self._ensure_running(objective)
         self._tokens_used = 0
         self._started_at = time.time()
         try:

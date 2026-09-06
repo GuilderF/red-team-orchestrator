@@ -227,11 +227,12 @@ class Orchestrator:
 
     _TOOL_JSON_HINT = (
         "A chamada de ferramenta anterior falhou: os argumentos não eram JSON válido "
-        "(em geral por excesso de tamanho ou aspas sem escape). Refaça de forma MAIS "
-        "CURTA. Não coloque scripts/arquivos longos dentro de argumentos de tool — para "
-        "criar arquivos use a tool 'write_file' (uma chamada por arquivo; divida conteúdo "
-        "grande em partes com 'append_file'). Em comandos de shell, evite heredoc "
-        "multi-linha; prefira comandos curtos de uma linha com ';'."
+        "(aspas sem escape ou string truncada). Refaça MAIS CURTA e com JSON válido. "
+        "Dentro de uma string JSON com aspas duplas, ESCAPE aspas internas com \\\" "
+        "ou use aspas simples dentro do comando (ex.: 'wget -q -O f.txt \"http://x\"'). "
+        "NÃO ponha conteúdo longo dentro de argumentos de tool — para criar arquivos "
+        "use write_file (uma chamada por arquivo, divida conteúdo grande com append_file). "
+        "Comandos de shell: prefira uma linha curta, com ';' para encadear."
     )
 
     @staticmethod
@@ -280,7 +281,7 @@ class Orchestrator:
                 "ENCERRE agora: dê a resposta final em texto, SEM nenhuma chamada de tool."
             ),
         })
-        return self.llm.chat_completion(self.history, tools=tools, max_tokens=self.max_tokens)
+        return self.llm.chat_completion(self.history, tools=None, max_tokens=self.max_tokens)
 
     def run(
         self,

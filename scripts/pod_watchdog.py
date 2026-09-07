@@ -1,51 +1,46 @@
-"""Pausa o pod quando o agente está INATIVO (heartbeat antigo), protegendo o crédito.
+"""Pausa o pod quando NADA está rodando (heartbeat ausente ou antigo), protegendo o crédito.
 
-O webui escreve ~/.redteam/heartbeat a cada atividade (missão/tool). Se o último
-sinal é mais antigo que IDLE_MIN minutos, o pod é pausado via podctl down.
+O webui escreve ~/.redteam/heartbeat a cada atividade (missão/tool). Se não há sinal
+recente — heartbeat AUSENTE (nunca rodou) ou mais antigo que IDLE_MIN minutos — o pod
+é pausado, INDEPENDENTE de o webui estar aberto ou não.
 
-Uso (cron a cada 10 min):
-  python3 scripts/pod_watchdog.py [idle_min]     # default 30 min
+O provision_pod.py escreve um heartbeat ao final, dando uma janela de IDLE_MIN pra você
+começar a usar um pod recém-criado.
 
-Seguro: sem heartbeat (webui nunca rodou) NÃO pausa. O resume é feito por
-podctl up (que tenta de novo se não houver GPU disponível).
+Agende no cron:  */10 * * * * cd ~/redteam-orchestrator && python3 scripts/pod_watchdog.py 30
 """
-
-from __future__ import annotations
 
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-HEARTBEAT = Path.home() / ".redteam" / "heartbeat"
 REPO = Path(__file__).resolve().parents[1]
+HEARTBEAT = Path.home() / ".redteam" / "heartbeat"
 
 
-def should_pause(heartbeat_mtime: float | None, now: float, idle_min: int) -> bool:
-    """True se o heartbeat está ausente e antigo o bastante para pausar.
-
-    heartbeat_mtime None = arquivo não existe -> NÃO pausa (conservador: o webui
-    pode ainda não ter rodado; pausar um pod recém-provisionado seria errado).
-    """
-    if heartbeat_mtime is None:
-        return False
-    return (now - heartbeat_mtime) > idle_min * 60
+def should_pause(mtime: float | None, now: float, idle_min: float) -> bool:
+    """True se o pod deve ser pausado (sem heartbeat OU inativo há > idle_min min)."""
+    if mtime is None:
+        return True
+    return (now - mtime) > idle_min * 60
 
 
 def main() -> None:
-    idle_min = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+    idle_min = float(sys.argv[1]) if len(sys.argv) > 1 else 30.0
+    now = time.time()
     mtime = HEARTBEAT.stat().st_mtime if HEARTBEAT.exists() else None
-    if not should_pause(mtime, time.time(), idle_min):
+
+    if should_pause(mtime, now, idle_min):
         if mtime is None:
-            print("sem heartbeat — webui nunca rodou; não pausando (conservador).")
+            print("sem heartbeat (nada rodou) — pausando o pod.")
         else:
-            age = int((time.time() - mtime) // 60)
-            print(f"ativo (último sinal há {age} min).")
+            print(f"inativo há {int((now - mtime) // 60)} min — pausando o pod.")
+        subprocess.run([sys.executable, str(REPO / "scripts" / "podctl.py"), "down"])
         return
-    assert mtime is not None  # should_pause()==True implica heartbeat existe
-    age = int((time.time() - mtime) // 60)
-    print(f"inativo há {age} min — pausando o pod.")
-    subprocess.run([sys.executable, str(REPO / "scripts" / "podctl.py"), "down"])
+
+    assert mtime is not None
+    print(f"ativo — última atividade há {int((now - mtime) // 60)} min; mantendo o pod.")
 
 
 if __name__ == "__main__":

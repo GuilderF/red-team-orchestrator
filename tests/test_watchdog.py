@@ -9,9 +9,9 @@ from pod_watchdog import should_pause  # noqa: E402
 
 
 class TestShouldPause(unittest.TestCase):
-    def test_no_heartbeat_never_pauses(self):
-        # sem heartbeat (webui nunca rodou) -> conservador, NÃO pausa
-        self.assertFalse(should_pause(None, 1_000_000, 30))
+    def test_no_heartbeat_pauses(self):
+        # sem heartbeat (nada rodou) -> pausa (independe do webui)
+        self.assertTrue(should_pause(None, 1_000_000, 30))
 
     def test_fresh_heartbeat_no_pause(self):
         # 5 min atrás, idle limite 30 -> não pausa

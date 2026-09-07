@@ -261,6 +261,10 @@ def provision(ssh_user: str, model_url: str, model_file: str,
         log("      ATENÇÃO: modelo ainda não respondeu (pode estar carregando na VRAM).")
 
     update_config(pod_id, ssh_user, proxy, api_key, model_file, model_id, reasoning_budget, ctx)
+    try:
+        (Path.home() / ".redteam" / "heartbeat").write_text(str(time.time()))
+    except OSError:
+        pass
     log("PRONTO. Pode usar o orquestrador/webui normalmente.")
 
 

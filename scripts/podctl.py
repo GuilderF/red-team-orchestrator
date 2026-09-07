@@ -194,35 +194,33 @@ def cmd_status() -> None:
 
 
 def cmd_create() -> None:
-    """Cria um POD NOVO (via podFindAndDeploy) e devolve o id + próximos passos."""
-    gpu = sys.argv[2] if len(sys.argv) > 2 else "NVIDIA L40S"
+    """Cria um POD NOVO (podFindAndDeployOnDemand) e devolve id + ssh_user."""
+    gpu = sys.argv[2] if len(sys.argv) > 2 else "NVIDIA GeForce RTX 3090"
     print(f"criando pod com GPU '{gpu}' ...")
-    # ATENÇÃO: o schema novo do RunPod renomeou esta mutation para
-    # podFindAndDeployOnDemand e mudou o input (cloudType virou enum,
-    # startSsh/ports podem não existir mais). NÃO testado — revisar antes de usar.
     q = f'''mutation {{
-      podFindAndDeploy(input: {{
+      podFindAndDeployOnDemand(input: {{
         name: "redteam-brain",
         imageName: "runpod/pytorch:2.2.0-py3.10-cuda12.1.1-devel-ubuntu22.04",
         gpuTypeId: "{gpu}",
-        cloudType: "COMMUNITY",
-        containerDiskInGb: 20,
+        cloudType: COMMUNITY,
+        gpuCount: 1,
+        containerDiskInGb: 30,
         volumeInGb: 50,
-        ports: "8888/http",
+        ports: "8888/http,8889/http",
         startSsh: true
-      }}) {{ id desiredStatus }}
+      }}) {{ id machine {{ podHostId }} }}
     }}'''
     try:
         d = graphql(q)
     except urllib.error.HTTPError as e:
         sys.exit(f"ERRO: HTTP {e.code} ao criar (chave válida? GPU disponível?).")
-    pod = (d.get("data") or {}).get("podFindAndDeploy") or {}
+    pod = (d.get("data") or {}).get("podFindAndDeployOnDemand") or {}
     pid = pod.get("id")
     if not pid:
         sys.exit(f"ERRO: não criou. Resposta: {d}")
-    print(f"pod criado: {pid}")
-    print("Pegue o usuário SSH no painel (Connect -> SSH command) e rode:")
-    print("  python3 scripts/provision_pod.py --ssh-user <ssh_user>")
+    ssh_user = (pod.get("machine") or {}).get("podHostId") or f"{pid}-?"
+    print(f"pod criado: {pid} | ssh_user: {ssh_user}")
+    print(f"  python3 scripts/provision_pod.py --ssh-user {ssh_user} --model-id qwen3-32b-abliterated")
 
 
 def main() -> None:

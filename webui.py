@@ -58,6 +58,7 @@ from src.tools.shodan import build_shodan_tools
 from src.tools.ghdb import build_ghdb_tools
 from src.tools.exploit import build_exploit_tools
 from src.tools.attack import build_attack_tools
+from src.tools.pod import build_pod_tools
 from src.tools.variant import build_variant_tools
 from src.subagent import build_agent_tools
 from src.rag import build_rag_tools
@@ -185,6 +186,7 @@ class AgentDriver:
         build_ghdb_tools(registry)
         build_exploit_tools(registry)
         build_attack_tools(registry)
+        build_pod_tools(registry)
         build_variant_tools(registry)
         build_agent_tools(registry, base_llm, self.gate, coder_llm=coder_llm)
         build_rag_tools(registry)

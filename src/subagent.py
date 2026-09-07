@@ -112,6 +112,47 @@ def develop_exploit_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
     return f"develop_exploit (status={status}):\n{final}"
 
 
+def self_correct_tool(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    """Tool do orquestrador: diagnostica + corrige uma tentativa que falhou (auto-correção).
+
+    Delega a um sub-agente (coder) que diagnostica o erro, propõe uma correção e
+    re-executa até o objetivo ser atingido (bounded). Generaliza o loop do
+    develop_exploit para QUALQUER comando/tool que falhou.
+    """
+    attempt = str(args.get("attempt") or "").strip()
+    error = str(args.get("error") or "").strip()
+    goal = str(args.get("goal") or "").strip()
+    max_iter = int(args.get("max_iterations") or 3)
+    if not attempt or not goal:
+        return "ERRO: informe 'attempt' (o que foi tentado), 'error' (a saída de erro) e 'goal' (o que deveria acontecer)."
+
+    objective = (
+        f"A tentativa abaixo FALHOU. Diagnostique a causa e CORRIJA até o objetivo ser "
+        f"atingido (máximo {max_iter} rodadas):\n\n"
+        f"OBJETIVO: {goal}\n"
+        f"TENTATIVA (comando/tool usada): {attempt}\n"
+        f"ERRO (saída): {error}\n\n"
+        "1. Diagnostique a CAUSA RAIZ do erro (leia a mensagem, não chute).\n"
+        "2. Proponha uma correção concreta (novo comando, aspas, flag, sintaxe).\n"
+        "3. Execute a correção via run_command e confira o resultado.\n"
+        "4. Se ainda falhar, repita com OUTRA correção (não repita o mesmo erro).\n"
+        "Responda o resumo: o que estava errado + o que funcionou (ou o que faltou)."
+    )
+    final, status, _ = run_subagent(
+        ctx.get("coder_llm") or ctx["llm"],
+        ctx["registry"], ctx["gate"], objective,
+        ["run_command", "write_file"],
+        max_steps=max_iter * 6,
+        system_prompt=(
+            "Você é um sub-agente de AUTO-CORREÇÃO. Seu único objetivo é diagnosticar o "
+            "erro de uma tentativa falha e corrigi-la por iteração: diagnostique, corrija, "
+            "re-execute, repita. NÃO desista no primeiro erro. Responda o resumo final.\n\n"
+            "TAREFA:\n{objective}"
+        ),
+    )
+    return f"self_correct (status={status}):\n{final}"
+
+
 def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any, coder_llm: Any | None = None) -> None:
     """Registra delegate_agent + develop_exploit, com acesso ao llm/gate do pai.
 
@@ -169,5 +210,29 @@ def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any, coder_llm: An
             },
             target_arg="target",
             func=lambda a: develop_exploit_tool(a, ctx),
+        )
+    )
+    registry.register(
+        Tool(
+            name="self_correct",
+            description=(
+                "Diagnostica e CORRIGE uma tentativa que falhou, via um sub-agente que "
+                "repete diagnosticar -> corrigir -> re-executar (bounded). Use quando um "
+                "comando/tool retornou ERRO e você quer consertar em vez de desistir. "
+                "'attempt' = o que foi tentado (comando/tool), 'error' = a saída de erro, "
+                "'goal' = o que deveria acontecer. 'max_iterations' = rodadas (default 3)."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "attempt": {"type": "string", "description": "O comando/tool que falhou."},
+                    "error": {"type": "string", "description": "A saída de erro (stderr/traceback)."},
+                    "goal": {"type": "string", "description": "O que deveria ter acontecido."},
+                    "max_iterations": {"type": "integer", "description": "Máx. rodadas (default 3)."},
+                },
+                "required": ["attempt", "error", "goal"],
+            },
+            target_arg=None,
+            func=lambda a: self_correct_tool(a, ctx),
         )
     )

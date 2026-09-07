@@ -3,7 +3,7 @@
 import unittest
 
 from src.gate import AuthorizationGate
-from src.subagent import build_agent_tools, run_subagent
+from src.subagent import build_agent_tools, run_subagent, self_correct_tool
 from src.tools.registry import Tool, ToolRegistry
 
 
@@ -63,12 +63,35 @@ class TestBuildAgentTools(unittest.TestCase):
         build_agent_tools(reg, FakeLLM([]), gate, coder_llm=FakeLLM([]))
         self.assertIn("delegate_agent", reg.names())
         self.assertIn("develop_exploit", reg.names())
+        self.assertIn("self_correct", reg.names())
 
     def test_registers_without_coder(self):
         gate = AuthorizationGate()
         reg = ToolRegistry(gate)
         build_agent_tools(reg, FakeLLM([]), gate)
         self.assertIn("develop_exploit", reg.names())
+        self.assertIn("self_correct", reg.names())
+
+
+class TestSelfCorrect(unittest.TestCase):
+    def test_missing_args(self):
+        ctx = {"llm": FakeLLM([]), "gate": AuthorizationGate(), "registry": ToolRegistry(AuthorizationGate())}
+        self.assertIn("ERRO", self_correct_tool({}, ctx))
+        self.assertIn("ERRO", self_correct_tool({"attempt": "x"}, ctx))
+
+    def test_delegates_to_subagent(self):
+        gate, reg = _registry()
+        llm = FakeLLM([
+            {"content": "", "tool_calls": [{"function": {"name": "probe", "arguments": "{}"}}]},
+            {"content": "corrigido: faltava aspas", "tool_calls": []},
+        ])
+        ctx = {"llm": llm, "gate": gate, "registry": reg, "coder_llm": llm}
+        out = self_correct_tool(
+            {"attempt": "curl http://x?a=1&b=2", "error": "empty query", "goal": "buscar hosts"},
+            ctx,
+        )
+        self.assertIn("self_correct", out)
+        self.assertIn("corrigido", out)
 
 
 if __name__ == "__main__":

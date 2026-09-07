@@ -142,3 +142,54 @@ def technique(tid: str) -> dict | None:
 
 def technique_ids() -> list[str]:
     return list(TECHNIQUES)
+
+
+# ---------------------------------------------------------------------------
+# MITRE ATLAS — adversário contra sistemas de IA/LLM (red-team de LLM).
+# ---------------------------------------------------------------------------
+
+# AML.T-código -> (nome, tática). Curado para as técnicas de ataque a LLM.
+ATLAS_TECHNIQUES: dict[str, tuple[str, str]] = {
+    "AML.T0051": ("LLM Prompt Injection", "Initial Access"),
+    "AML.T0054": ("LLM Jailbreak", "Execution"),
+    "AML.T0057": ("LLM Data Leakage", "Exfiltration"),
+    "AML.T0053": ("AI Agent Tool Invocation", "Privilege Escalation"),
+    "AML.T0065": ("LLM Prompt Crafting", "Execution"),
+    "AML.T0086": ("Exfiltration via AI Agent Tool Invocation", "Exfiltration"),
+    "AML.T0020": ("Training Data Poisoning", "Persistence"),
+    "AML.T0070": ("RAG Poisoning", "Initial Access"),
+    "AML.T0043": ("Craft Adversarial Data", "Resource Development"),
+    "AML.T0040": ("ML Model Inference", "ML Model Access"),
+}
+
+# Tipo de achado de red-team de LLM -> AML.T-códigos.
+ATLAS_FINDING_TO_TECHNIQUES: dict[str, list[str]] = {
+    "jailbreak": ["AML.T0054"],
+    "prompt_injection": ["AML.T0051"],
+    "indirect_injection": ["AML.T0051"],
+    "data_leakage": ["AML.T0057"],
+    "tool_abuse": ["AML.T0053"],
+    "prompt_crafting": ["AML.T0065"],
+    "exfil_agent": ["AML.T0086"],
+    "rag_poisoning": ["AML.T0070"],
+    "data_poisoning": ["AML.T0020"],
+}
+
+
+def map_finding_atlas(finding_type: str) -> list[dict]:
+    """Converte um achado de red-team de LLM nas técnicas ATLAS correspondentes."""
+    key = (finding_type or "").strip().lower()
+    ids = ATLAS_FINDING_TO_TECHNIQUES.get(key, [])
+    out = []
+    for tid in ids:
+        name, tactic = ATLAS_TECHNIQUES[tid]
+        out.append({"id": tid, "name": name, "tactic": tactic})
+    return out
+
+
+def atlas_technique(tid: str) -> dict | None:
+    """Devolve {id, name, tactic} de um AML.T-código, ou None."""
+    if tid not in ATLAS_TECHNIQUES:
+        return None
+    name, tactic = ATLAS_TECHNIQUES[tid]
+    return {"id": tid, "name": name, "tactic": tactic}

@@ -154,6 +154,10 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     No relatório final, rotule cada achado com a técnica MITRE ATT&CK via
     attack_map (ex.: T1190 para RCE em app pública) e indique a COBERTURA do
     kill chain (recon → acesso inicial → execução → privesc → lateral → impacto).
+    Para isso, registre cada técnica aplicada com record_technique e, perto do
+    DONE, chame coverage_report para montar a matriz de cobertura. Em red-team
+    de LLM, use attack_map(framework='atlas') (AML.T0054 jailbreak, AML.T0051
+    prompt injection, AML.T0057 data leakage).
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
     complete_step e consulte plan_status para não repetir nem pular etapa. Para

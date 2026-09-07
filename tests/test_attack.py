@@ -1,10 +1,20 @@
 """Testes do attack graph / path scoring (attack_paths)."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
+from src.findings import init_store
 from src.gate import AuthorizationGate
-from src.mitre import TACTICS, TECHNIQUES, map_finding
-from src.tools.attack import ATTACK_GRAPH, attack_map_tool, attack_paths_tool, build_attack_tools
+from src.mitre import TACTICS, TECHNIQUES, map_finding, map_finding_atlas
+from src.tools.attack import (
+    ATTACK_GRAPH,
+    attack_map_tool,
+    attack_paths_tool,
+    build_attack_tools,
+    coverage_report_tool,
+    record_technique_tool,
+)
 from src.tools.registry import ToolRegistry
 
 
@@ -71,6 +81,46 @@ class TestMitre(unittest.TestCase):
 
     def test_attack_map_tool_missing(self):
         self.assertIn("ERRO", attack_map_tool({}))
+
+
+class TestAtlas(unittest.TestCase):
+    def test_map_jailbreak(self):
+        out = attack_map_tool({"finding_type": "jailbreak", "framework": "atlas"})
+        self.assertIn("AML.T0054", out)
+        self.assertIn("LLM Jailbreak", out)
+
+    def test_atlas_technique_desc(self):
+        out = attack_map_tool({"technique": "AML.T0051"})
+        self.assertIn("Prompt Injection", out)
+
+    def test_map_finding_atlas(self):
+        m = map_finding_atlas("prompt_injection")
+        self.assertEqual(m[0]["id"], "AML.T0051")
+        self.assertEqual(m[0]["tactic"], "Initial Access")
+
+
+class TestCoverage(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        self.store = init_store(Path(d) / "f.db")
+        self.addCleanup(self.store.close)
+
+    def test_record_and_report(self):
+        record_technique_tool({"technique": "T1190", "note": "exploit app"})
+        record_technique_tool({"technique": "T1110"})
+        record_technique_tool({"technique": "AML.T0054"})
+        out = coverage_report_tool({})
+        self.assertIn("Initial Access", out)
+        self.assertIn("T1190", out)
+        self.assertIn("Credential Access", out)
+        self.assertIn("T1110", out)
+        self.assertIn("Execution", out)
+
+    def test_coverage_empty(self):
+        self.assertIn("nenhuma técnica", coverage_report_tool({}))
+
+    def test_record_unknown(self):
+        self.assertIn("desconhecida", record_technique_tool({"technique": "T9999"}))
 
 
 if __name__ == "__main__":

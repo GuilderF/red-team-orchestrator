@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS plan (
     done INTEGER DEFAULT 0,
     pos INTEGER
 );
+CREATE TABLE IF NOT EXISTS techniques (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    technique TEXT NOT NULL,
+    tactic TEXT,
+    note TEXT,
+    created_at TEXT
+);
 """
 
 _SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -287,6 +294,30 @@ class FindingsStore:
         self._conn.execute("DELETE FROM findings")
         self._conn.execute("DELETE FROM targets")
         self._conn.execute("DELETE FROM plan")
+        self._conn.execute("DELETE FROM techniques")
+        self._conn.commit()
+
+    # ------------------------------------------------------------------
+    # Cobertura MITRE (técnicas aplicadas durante o engajamento)
+    # ------------------------------------------------------------------
+    def record_technique(self, technique: str, tactic: str | None = None,
+                         note: str | None = None) -> int | None:
+        created = datetime.datetime.now(datetime.UTC).isoformat()
+        cur = self._conn.execute(
+            "INSERT INTO techniques (technique, tactic, note, created_at) VALUES (?,?,?,?)",
+            (technique, tactic, note, created),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def list_techniques(self) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT technique, tactic, note FROM techniques ORDER BY id"
+        ).fetchall()
+        return [{"technique": r[0], "tactic": r[1], "note": r[2]} for r in rows]
+
+    def clear_techniques(self) -> None:
+        self._conn.execute("DELETE FROM techniques")
         self._conn.commit()
 
     def close(self) -> None:

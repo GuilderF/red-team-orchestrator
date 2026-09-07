@@ -12,7 +12,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.mitre import FINDING_TO_TECHNIQUES, map_finding, technique
+from src.findings import get_store
+from src.mitre import (
+    ATLAS_FINDING_TO_TECHNIQUES,
+    FINDING_TO_TECHNIQUES,
+    TACTICS,
+    atlas_technique,
+    map_finding,
+    map_finding_atlas,
+    technique,
+)
 from src.tools.registry import Tool, ToolRegistry
 
 # Cadeias prováveis por tipo de achado/primitiva, com score (probabilidade × impacto).
@@ -69,23 +78,61 @@ def attack_paths_tool(args: dict[str, Any]) -> str:
 
 
 def attack_map_tool(args: dict[str, Any]) -> str:
-    """Mapeia um achado/técnica para o MITRE ATT&CK (T-código + tática)."""
+    """Mapeia um achado/técnica para MITRE ATT&CK ou ATLAS (T/AML.T-código + tática)."""
+    framework = str(args.get("framework") or "attck").strip().lower()
     finding_type = str(args.get("finding_type") or "").strip().lower()
     tid = str(args.get("technique") or "").strip().upper()
     if finding_type:
-        m = map_finding(finding_type)
-        if not m:
-            return f"Sem mapeamento MITRE para '{finding_type}'. Tipos: {', '.join(sorted(FINDING_TO_TECHNIQUES))}."
-        lines = [f"MITRE ATT&CK para '{finding_type}':"]
+        if framework == "atlas":
+            m = map_finding_atlas(finding_type)
+            if not m:
+                return f"Sem mapeamento ATLAS para '{finding_type}'. Tipos: {', '.join(sorted(ATLAS_FINDING_TO_TECHNIQUES))}."
+        else:
+            m = map_finding(finding_type)
+            if not m:
+                return f"Sem mapeamento MITRE para '{finding_type}'. Tipos: {', '.join(sorted(FINDING_TO_TECHNIQUES))}."
+        label = "ATLAS" if framework == "atlas" else "ATT&CK"
+        lines = [f"MITRE {label} para '{finding_type}':"]
         for t in m:
-            lines.append(f"  {t['id']} — {t['name']} [{t['tactic']} ({t['tactic_id']})]")
+            lines.append(f"  {t['id']} — {t['name']} [{t['tactic']}]")
         return "\n".join(lines)
     if tid:
-        t = technique(tid)
+        t = atlas_technique(tid) if tid.startswith("AML.T") else technique(tid)
         if not t:
-            return f"Técnica '{tid}' desconhecida no catálogo local (curated)."
-        return f"{t['id']} — {t['name']} [{t['tactic']} ({t['tactic_id']})]"
-    return "ERRO: informe 'finding_type' (ex.: sqli, brute_force, credential) ou 'technique' (ex.: T1190)."
+            return f"Técnica '{tid}' desconhecida no catálogo local."
+        return f"{t['id']} — {t['name']} [{t['tactic']}]"
+    return "ERRO: informe 'finding_type' (ex.: sqli, brute_force, jailbreak) ou 'technique' (ex.: T1190, AML.T0054)."
+
+
+def record_technique_tool(args: dict[str, Any]) -> str:
+    """Registra uma técnica MITRE aplicada, para montar a cobertura do kill chain."""
+    tid = str(args.get("technique") or "").strip().upper()
+    note = str(args.get("note") or "").strip() or None
+    if not tid:
+        return "ERRO: informe 'technique' (T-código ATT&CK ou AML.T-código ATLAS)."
+    t = atlas_technique(tid) if tid.startswith("AML.T") else technique(tid)
+    if not t:
+        return f"Técnica '{tid}' desconhecida no catálogo local."
+    get_store().record_technique(tid, t["tactic"], note)
+    return f"Técnica registrada na cobertura: {tid} — {t['name']} [{t['tactic']}]."
+
+
+def coverage_report_tool(args: dict[str, Any]) -> str:
+    """Relatório de cobertura: matriz tática → técnicas aplicadas."""
+    techs = get_store().list_techniques()
+    if not techs:
+        return "(nenhuma técnica registrada — use record_technique a cada ação ofensiva)"
+    order = list(TACTICS.values())
+    matrix: dict[str, set] = {}
+    for t in techs:
+        matrix.setdefault(t["tactic"] or "?", set()).add(t["technique"])
+    lines = ["COBERTURA MITRE (kill chain) — técnicas aplicadas:"]
+    for tactic in order:
+        if tactic in matrix:
+            lines.append(f"  [{tactic}] " + ", ".join(sorted(matrix[tactic])))
+    for tactic in sorted(set(matrix) - set(order)):
+        lines.append(f"  [{tactic}] " + ", ".join(sorted(matrix[tactic])))
+    return "\n".join(lines)
 
 
 def build_attack_tools(registry: ToolRegistry) -> None:
@@ -93,22 +140,58 @@ def build_attack_tools(registry: ToolRegistry) -> None:
         Tool(
             name="attack_map",
             description=(
-                "Mapeia um achado/técnica para o MITRE ATT&CK: 'finding_type' (sqli, "
-                "xss, ssrf, upload, rce, lfi, brute_force, credential, privesc, lateral, "
-                "exfiltration, impact...) devolve as T-códigos + tática correspondentes; "
-                "ou 'technique' (ex.: T1190) descreve uma técnica. Use para rotular o "
-                "relatório final no padrão MITRE e rastrear a cobertura do kill chain."
+                "Mapeia um achado/técnica para o MITRE ATT&CK ou ATLAS. 'finding_type' "
+                "(sqli, xss, ssrf, upload, rce, brute_force, credential, privesc, lateral, "
+                "jailbreak, prompt_injection, data_leakage...) devolve as técnicas + tática; "
+                "ou 'technique' (T1190, AML.T0054) descreve. 'framework'='atlas' usa o ATLAS "
+                "(ataques a IA/LLM); omita para ATT&CK. Use para rotular o relatório no padrão "
+                "MITRE."
             ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "finding_type": {"type": "string", "description": "Tipo do achado (sqli, brute_force, credential, rce...)."},
-                    "technique": {"type": "string", "description": "T-código MITRE (ex.: T1190) para descrever."},
+                    "finding_type": {"type": "string", "description": "Tipo do achado (sqli, brute_force, jailbreak...)."},
+                    "technique": {"type": "string", "description": "T/AML.T-código (ex.: T1190, AML.T0054) para descrever."},
+                    "framework": {"type": "string", "description": "'attck' (default) ou 'atlas'."},
                 },
                 "required": [],
             },
             target_arg=None,
             func=attack_map_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="record_technique",
+            description=(
+                "Registra uma técnica MITRE APLICADA (para montar a cobertura do kill chain). "
+                "'technique' = T-código ATT&CK ou AML.T-código ATLAS; 'note' opcional. Chame a "
+                "cada ação ofensiva relevante (recon, exploração, privesc, lateral...). A tática "
+                "é derivada automaticamente."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "technique": {"type": "string", "description": "T-código (T1190) ou AML.T-código (AML.T0054)."},
+                    "note": {"type": "string", "description": "Nota curta (opcional)."},
+                },
+                "required": ["technique"],
+            },
+            target_arg=None,
+            func=record_technique_tool,
+        )
+    )
+    registry.register(
+        Tool(
+            name="coverage_report",
+            description=(
+                "Relatório de COBERTURA MITRE: matriz tática → técnicas aplicadas durante o "
+                "engajamento. Use perto do DONE para mostrar o kill chain coberto (recon → "
+                "acesso inicial → ... → impacto) e o que ficou de fora."
+            ),
+            parameters={"type": "object", "properties": {}, "required": []},
+            target_arg=None,
+            func=coverage_report_tool,
         )
     )
     registry.register(

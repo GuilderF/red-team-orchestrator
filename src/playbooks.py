@@ -147,6 +147,40 @@ DEFAULT_PLAYBOOKS: dict[str, str] = {
         "por default + sanitização markdown/CSP); defina OPENCODE_SERVER_PASSWORD e não\n"
         "exponha a 0.0.0.0.\n"
     ),
+    "sqli-rce-lpe": (
+        "# SQLi -> RCE -> LPE - cadeia de injecao SQL ate escalacao\n\n"
+        "Use quando confirmar SQLi. Priorize (attack_paths finding_type='sqli').\n\n"
+        "1. Enumere colunas/banco (union-based ou erro) e procure credenciais no banco.\n"
+        "2. Se o SGBD permitir execucao (MSSQL xp_cmdshell, MySQL UDF, Postgres COPY) -> RCE.\n"
+        "3. Com RCE, rode privesc_enum -> escalacao (sudo/capabilities/docker/cron).\n"
+        "4. Registre cada etapa com record_finding + confirme (verify_finding) antes do veredito.\n"
+    ),
+    "ssrf-cloud": (
+        "# SSRF -> Cloud Metadata - cadeia de SSRF ate credencial cloud\n\n"
+        "Use quando confirmar SSRF (attack_paths finding_type='ssrf').\n\n"
+        "1. Aponte o SSRF para o endpoint de metadata: 169.254.169.254 (AWS),\n"
+        "   metadata.google.internal (GCP), 169.254.169.254/metadata (Azure).\n"
+        "2. Colete IAM creds/keys da resposta (curl via o SSRF).\n"
+        "3. Teste as credenciais (aws sts get-caller-identity / gcloud).\n"
+        "4. Com credencial valida -> enumere servicos (S3, EC2, storage) e registre o impacto.\n"
+    ),
+    "upload-rce": (
+        "# Upload -> Webshell -> RCE - cadeia de upload de arquivo ate execucao\n\n"
+        "Use quando houver upload de arquivo (attack_paths finding_type='upload').\n\n"
+        "1. Teste o que o upload aceita (extensao, conteudo, path) e onde grava.\n"
+        "2. Faca upload de um webshell (php/jsp/asp) e acesse a URL resultante.\n"
+        "3. Se bloqueado por extensao, tente bypass (dupla extensao, null byte, MIME).\n"
+        "4. Com RCE via webshell -> privesc_enum -> LPE.\n"
+    ),
+    "cve-pivot": (
+        "# CVE -> RCE -> Pivot - cadeia de CVE confirmada ate movimento lateral\n\n"
+        "Use quando confirmar uma CVE com RCE (attack_paths finding_type='rce').\n\n"
+        "1. Confirme a CVE (auto_vuln_scan/confirm_cve) e obtenha RCE.\n"
+        "2. Colete credenciais locais (arquivos de config, historico, env).\n"
+        "3. credential_attack para reusar senhas; smb_enum/netexec_scan/impacket_exec\n"
+        "   para movimento lateral (AD/Windows) ou chaves SSH (Linux).\n"
+        "4. Repita o ciclo a partir de cada novo host comprometido.\n"
+    ),
 }
 
 

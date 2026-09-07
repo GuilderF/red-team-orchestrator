@@ -54,6 +54,20 @@ class TestFindingsStore(unittest.TestCase):
         self.assertIn("VULNERÁVEL", r)
         self.assertIn("SEM VULNERABILIDADE CRÍTICA", r)
 
+    def test_report_verdict_excludes_unverified(self):
+        s = self._store()
+        s.add_finding("h1", "RCE não verificada", severity="critical", status="unverified")
+        r = s.report()
+        self.assertIn("SEM VULNERABILIDADE CRÍTICA", r)
+        self.assertIn("0 host(s) VULNERÁVEL(is)", r)
+
+    def test_report_verdict_excludes_refuted(self):
+        s = self._store()
+        s.add_finding("h1", "RCE refutada", severity="critical", status="refuted")
+        r = s.report()
+        self.assertIn("SEM VULNERABILIDADE CRÍTICA", r)
+        self.assertIn("0 host(s) VULNERÁVEL(is)", r)
+
     def test_report_includes_clean_target(self):
         s = self._store()
         s.set_targets(["h1", "h2"])
@@ -82,6 +96,11 @@ class TestFindingsTools(unittest.TestCase):
 
     def test_record_finding_missing_args(self):
         self.assertIn("ERRO", record_finding_tool({}))
+
+    def test_record_finding_unverified(self):
+        record_finding_tool({"host": "h1", "title": "RCE", "severity": "critical"})
+        f = self.store.list_findings()[0]
+        self.assertEqual(f["status"], "unverified")
 
     def test_record_finding_duplicate(self):
         record_finding_tool({"host": "h1", "title": "x"})

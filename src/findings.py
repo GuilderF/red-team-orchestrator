@@ -54,9 +54,11 @@ _VULN_SEVS = {"critical", "high", "medium"}
 
 
 def _verdict(findings: list[dict]) -> tuple[bool, dict[str, int]]:
-    """(vulnerável?, contagem por severidade)."""
+    """(vulnerável?, contagem por severidade). Ignora achados não verificados/refutados."""
     counts: dict[str, int] = {}
     for f in findings:
+        if (f.get("status") or "open") in {"unverified", "refuted"}:
+            continue
         s = (f.get("severity") or "info").lower()
         counts[s] = counts.get(s, 0) + 1
     return any(s in _VULN_SEVS for s in counts), counts
@@ -109,8 +111,14 @@ class FindingsStore:
         cve: str | None = None,
         details: str | None = None,
         source: str | None = None,
+        status: str = "open",
     ) -> int | None:
-        """Insere um achado; devolve o id, ou None se duplicado."""
+        """Insere um achado; devolve o id, ou None se duplicado.
+
+        `status` marca o estado de verificação: 'open' (auto-detectado por tool),
+        'unverified' (reivindicado pelo LLM, sem tool-receipt), 'confirmed'/
+        'refuted' (após verify_finding).
+        """
         host = (host or "").strip()
         title = (title or "").strip()
         if not host or not title:
@@ -124,8 +132,8 @@ class FindingsStore:
         created = datetime.datetime.now(datetime.UTC).isoformat()
         cur = self._conn.execute(
             "INSERT INTO findings (host, port, service, version, finding_type, severity, "
-            "cve, title, details, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (host, port, service, version, finding_type, severity, cve, title, details, source, created),
+            "cve, title, details, source, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (host, port, service, version, finding_type, severity, cve, title, details, source, status, created),
         )
         self._conn.commit()
         return cur.lastrowid

@@ -33,6 +33,7 @@ def record_finding_tool(args: dict[str, Any]) -> str:
         cve=_s("cve"),
         details=_s("details"),
         source="record_finding",
+        status="unverified",
     )
     if fid is None:
         return f"Achado duplicado ignorado: '{title}' em {host}."

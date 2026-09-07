@@ -41,6 +41,12 @@ def _run(cmd: list[str], timeout: int = 300) -> str:
     return (proc.stdout or "") + (proc.stderr or "")
 
 
+def _persist_verification(store, host: str, title: str, status: str, out: str) -> None:
+    """Vincula a saída da verificação como evidência quando o achado é confirmado."""
+    if status == "confirmed":
+        store.attach_evidence(host, title, "verificação: " + (out or "(sem saída)")[:500])
+
+
 def capture_evidence_tool(args: dict[str, Any]) -> str:
     url = str(args.get("url", "")).strip()
     if not url:
@@ -89,6 +95,7 @@ def verify_finding_tool(args: dict[str, Any]) -> str:
         opened = bool(re.search(rf"{re.escape(port)}/tcp\s+open", out))
         status = "confirmed" if opened else "refuted"
         store.set_status(host, title, status, cve)
+        _persist_verification(store, host, title, status, out)
         verdict = "CONFIRMADO (porta ainda aberta)" if opened else "REFUTADO (porta não está mais aberta)"
         return f"Verificação de '{title}' em {host}: {verdict}\n" + out[:800].strip()
 
@@ -108,6 +115,7 @@ def verify_finding_tool(args: dict[str, Any]) -> str:
             reappeared = bool(cve) and (cve.upper() in (out or "").upper())
         status = "confirmed" if reappeared else "refuted"
         store.set_status(host, title, status, cve)
+        _persist_verification(store, host, title, status, out)
         verdict = "CONFIRMADO (re-detectado)" if reappeared else "REFUTADO (não re-detectado)"
         return f"Verificação de '{title}' em {host}: {verdict}\n" + (out or "(sem saída)")[:800].strip()
 

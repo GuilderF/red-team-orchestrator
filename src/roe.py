@@ -128,6 +128,11 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;
     'refuted' devem ser REMOVIDOS do relatório final — nunca reporte falso-positivo.
+    SEMÂNTICA DE VERIFICAÇÃO: um achado que VOCÊ registra via record_finding entra
+    como 'unverified' (sem tool-receipt) e NÃO conta no veredito — só vira 'confirmed'
+    (e passa a contar) após verify_finding, que grava a evidência da re-verificação.
+    O relatório final considera vulnerável só o que é 'open' (detectado por tool)
+    ou 'confirmed' (verificado); 'unverified'/'refuted' ficam de fora do veredito.
     Antes de DONE, faça uma AUTO-CRÍTICA: delegate_agent(objective="revise os achados
     e aponte falsos-positivos ou exageros", tools=["list_findings","verify_finding"])
     para uma revisão independente do seu próprio trabalho (reduz viés de confirmação).

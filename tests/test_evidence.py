@@ -86,6 +86,15 @@ class TestVerifyFinding(unittest.TestCase):
         self.assertIn("CONFIRMADO", out)
         self.assertEqual(self.store.list_findings()[0]["status"], "confirmed")
 
+    def test_confirm_persists_evidence(self):
+        self.store.add_finding("h1", "ssh aberto em 22/tcp", finding_type="open_port", port="22")
+        fake = mock.Mock(stdout="22/tcp open ssh", stderr="")
+        with mock.patch("src.tools.evidence.subprocess.run", return_value=fake):
+            verify_finding_tool({"host": "h1", "title": "ssh aberto em 22/tcp"})
+        f = self.store.list_findings()[0]
+        self.assertEqual(f["status"], "confirmed")
+        self.assertTrue(f["evidence"])
+
     def test_open_port_refuted(self):
         self.store.add_finding("h1", "http aberto em 80/tcp", finding_type="open_port", port="80")
         fake = mock.Mock(stdout="80/tcp closed http", stderr="")

@@ -53,7 +53,7 @@ class TestPodTools(unittest.TestCase):
         with mock.patch("subprocess.Popen") as popen, mock.patch("builtins.open", mock.mock_open()):
             out = pod_provision_tool({"ssh_user": "abc123-64410065"})
         self.assertIn("background", out)
-        self.assertIn("abc123-64410065", out)
+        self.assertIn("qwen3-32b-abliterated", out)
         popen.assert_called_once()
 
 

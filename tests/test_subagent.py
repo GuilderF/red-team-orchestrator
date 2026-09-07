@@ -1,6 +1,7 @@
 """Testes dos sub-agentes (delegate_agent / run_subagent)."""
 
 import unittest
+from unittest import mock
 
 from src.gate import AuthorizationGate
 from src.subagent import build_agent_tools, run_subagent, self_correct_tool
@@ -81,17 +82,18 @@ class TestSelfCorrect(unittest.TestCase):
 
     def test_delegates_to_subagent(self):
         gate, reg = _registry()
-        llm = FakeLLM([
-            {"content": "", "tool_calls": [{"function": {"name": "probe", "arguments": "{}"}}]},
-            {"content": "corrigido: faltava aspas", "tool_calls": []},
-        ])
+        llm = FakeLLM([])
         ctx = {"llm": llm, "gate": gate, "registry": reg, "coder_llm": llm}
-        out = self_correct_tool(
-            {"attempt": "curl http://x?a=1&b=2", "error": "empty query", "goal": "buscar hosts"},
-            ctx,
-        )
+        with mock.patch("src.subagent.run_subagent",
+                        return_value=("corrigido: faltava aspas", "done", None)) as rs:
+            out = self_correct_tool(
+                {"attempt": "curl http://x?a=1&b=2", "error": "empty query", "goal": "buscar hosts"},
+                ctx,
+            )
         self.assertIn("self_correct", out)
         self.assertIn("corrigido", out)
+        rs.assert_called_once()
+        self.assertEqual(rs.call_args.args[4], ["run_command", "write_file"])
 
 
 if __name__ == "__main__":

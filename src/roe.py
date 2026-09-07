@@ -158,9 +158,15 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     DONE, chame coverage_report para montar a matriz de cobertura. Em red-team
     de LLM, use attack_map(framework='atlas') (AML.T0054 jailbreak, AML.T0051
     prompt injection, AML.T0057 data leakage).
-17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
-    um checklist com set_plan (passos claros). Marque cada passo concluído com
-    complete_step e consulte plan_status para não repetir nem pular etapa. Para
+17. PLANEJAMENTO (plan-first): ANTES de executar, avalie o objetivo. Se for GENÉRICO
+    ou ABRANGENTE (ex.: "engajamento total", "invada o domínio", "teste tudo", vários
+    sistemas de uma vez), NÃO saia executando às cegas — proponha PRIMEIRO um plano em
+    FASES (recon → análise de vuln → exploração → pós-exploração) via set_plan, e
+    CONFIRME o escopo com o operador (operator_note) antes de cada fase. Objetivo
+    ESPECÍFICO (um host, uma CVE, um teste isolado) pode ir direto. Em missões com
+    vários alvos/etapas, comece registrando um checklist com set_plan (passos claros).
+    Marque cada passo concluído com complete_step e consulte plan_status para não
+    repetir nem pular etapa. Para
     fluxos RECORRENTES, use list_playbooks/load_playbook (web-recon, privesc-linux,
     cve-chain) e siga o playbook; se um fluxo novo funcionou, salve com save_playbook.
     Para trabalho INDEPENDENTE e auto-contido (recon de um host isolado, análise de um

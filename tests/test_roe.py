@@ -19,6 +19,10 @@ class TestRoe(unittest.TestCase):
         for marker in ("KNOW", "THINK", "TEST", "VALIDATE", ">80%", "50-80%", "<50%"):
             self.assertIn(marker, ROE_SYSTEM_PROMPT)
 
+    def test_plan_first_for_generic_objectives(self):
+        for marker in ("GENÉRICO", "fases", "set_plan", "operator_note"):
+            self.assertIn(marker, ROE_SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()

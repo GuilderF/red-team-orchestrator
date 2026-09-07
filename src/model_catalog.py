@@ -13,6 +13,20 @@ from typing import Any
 # min_vram_gb = tamanho * 1.2 (sobra p/ KV cache + contexto). Prioridade 1 = melhor.
 CATALOG: list[dict[str, Any]] = [
     {
+        "id": "qwen3-32b-abliterated",
+        "name": "Qwen3-32B Abliterated (Q4_K_M, uncensored)",
+        "repo": "mradermacher/Qwen3-32B-abliterated-GGUF",
+        "file": "Qwen3-32B-abliterated.Q4_K_M.gguf",
+        "url": "https://huggingface.co/mradermacher/Qwen3-32B-abliterated-GGUF/resolve/main/Qwen3-32B-abliterated.Q4_K_M.gguf",
+        "size_gb": 19.8,
+        "size_bytes": 19800000000,
+        "min_vram_gb": 24,
+        "ctx": 32768,
+        "cache": "q4_0",
+        "priority": 1,
+        "note": "Qwen3-32B abliterado — instruction-following/tool-calling muito melhor que o 70B abliterated (o gargalo de precisão); cabe em 24GB (use q8_0 se tiver 48GB)",
+    },
+    {
         "id": "llama-3.3-70b-abliterated",
         "name": "Llama-3.3-70B-Instruct Abliterated (Q4_K_S, uncensored)",
         "repo": "bartowski/Llama-3.3-70B-Instruct-abliterated-GGUF",
@@ -23,7 +37,7 @@ CATALOG: list[dict[str, Any]] = [
         "min_vram_gb": 45,
         "ctx": 32768,
         "cache": "q4_0",
-        "priority": 1,
+        "priority": 2,
         "note": "70B denso abliterado (uncensored) — 23x o raciocínio ativo do MoE 3B; ctx 32k + cache q4_0 p/ caber em 45GB",
     },
     {

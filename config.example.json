@@ -16,9 +16,9 @@
     "ssh_key": "~/.ssh/id_ed25519"
   },
   "models": {
-    "qwen3.6-35b-a3b": "/workspace/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"
+    "qwen3-32b-abliterated": "/workspace/Qwen3-32B-abliterated.Q4_K_M.gguf"
   },
-  "current_model": "qwen3.6-35b-a3b",
+  "current_model": "qwen3-32b-abliterated",
   "worker": {
     "host": "127.0.0.1",
     "port": 8081

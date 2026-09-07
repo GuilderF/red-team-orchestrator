@@ -20,10 +20,17 @@ class TestModelCatalog(unittest.TestCase):
         self.assertIsNone(get_model("nao-existe"))
 
     def test_suggest_48gb(self):
-        # 48GB cabe todos; ordem por prioridade (70B abliterado primeiro)
+        # 48GB cabe todos; ordem por prioridade (Qwen3-32B abliterado primeiro)
         sugg = suggest_models(48)
-        self.assertEqual(sugg[0]["id"], "llama-3.3-70b-abliterated")
+        self.assertEqual(sugg[0]["id"], "qwen3-32b-abliterated")
         self.assertGreaterEqual(len(sugg), 3)
+
+    def test_qwen3_32b_abliterated(self):
+        m = get_model("qwen3-32b-abliterated")
+        assert m is not None
+        self.assertEqual(m["min_vram_gb"], 24)
+        self.assertEqual(m["priority"], 1)
+        self.assertEqual(m["ctx"], 32768)
 
     def test_70b_ctx(self):
         m = get_model("llama-3.3-70b-abliterated")
@@ -39,6 +46,7 @@ class TestModelCatalog(unittest.TestCase):
         ids = [m["id"] for m in sugg]
         self.assertNotIn("qwen3.6-35b-a3b", ids)
         self.assertIn("glm-4.7-flash", ids)
+        self.assertIn("qwen3-32b-abliterated", ids)
 
     def test_suggest_none_fits(self):
         self.assertEqual(suggest_models(16), [])

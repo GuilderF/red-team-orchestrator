@@ -20,7 +20,7 @@ class TestRoe(unittest.TestCase):
             self.assertIn(marker, ROE_SYSTEM_PROMPT)
 
     def test_plan_first_for_generic_objectives(self):
-        for marker in ("GENÉRICO", "fases", "set_plan", "operator_note"):
+        for marker in ("GENÉRICO", "FASES", "set_plan", "operator_note"):
             self.assertIn(marker, ROE_SYSTEM_PROMPT)
 
 

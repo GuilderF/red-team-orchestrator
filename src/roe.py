@@ -106,7 +106,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
       crack_hash (john/hashcat), cewl_gen (wordlist).
     - Windows/AD: smb_enum (enum4linux/smbmap), impacket_exec (secretsdump/psexec/wmiexec),
       netexec_scan (nxc), msfvenom_gen (payload).
-    - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester), shodan_search.
+    - OSINT/DNS: amass_enum, dnsrecon_enum, harvest (theHarvester), shodan_search,
+      ghdb_search (dorks do Google Hacking Database; ghdb_categories lista as
+      categorias).
     - exploit-dev: nvd_search (CVEs recentes), lookup_exploit/fetch_exploit (exploit
       público), draft_exploit (esqueleto de PoC), crash_analyze (fuzz→exploitabilidade),
       exploit_test (validar PoC) e develop_exploit (ITERAR o PoC: testar→corrigir→

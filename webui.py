@@ -691,8 +691,32 @@ class Handler(BaseHTTPRequestHandler):
             self._json(self._missions_list())
         elif self.path.startswith("/api/missions/"):
             self._mission_detail(self.path[len("/api/missions/"):])
+        elif self.path.startswith("/") and not self.path.startswith("/api"):
+            self._static()
         else:
             self.send_error(404)
+
+    def _static(self) -> None:
+        """Serve arquivos estáticos de web/ (three.min.js, ultron-avatar.js...)."""
+        name = self.path.lstrip("/").split("?")[0] or "index.html"
+        web_root = (ROOT / "web").resolve()
+        fpath = (web_root / name).resolve()
+        if not str(fpath).startswith(str(web_root)) or not fpath.is_file():
+            self.send_error(404)
+            return
+        body = fpath.read_bytes()
+        ct = "text/plain; charset=utf-8"
+        if name.endswith(".js"):
+            ct = "application/javascript; charset=utf-8"
+        elif name.endswith(".css"):
+            ct = "text/css; charset=utf-8"
+        elif name.endswith(".html"):
+            ct = "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ct)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _report_download(self) -> None:
         """Baixa o relatório da missão como markdown (attachment)."""

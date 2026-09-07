@@ -128,6 +128,9 @@ main{
 .core.state-running .core-label{color:var(--amber);text-shadow:0 0 10px rgba(255,120,24,.6)}
 .core.state-done .core-label{color:#8fe3a0}
 .core.state-done .core-orb{animation-duration:5s}
+.avatar3d{position:absolute;inset:0;width:100%;height:100%;display:none}
+.core.has-3d .bot-head,.core.has-3d .ring{display:none}
+.core.has-3d .avatar3d{display:block}
 
 /* ---------------- CHAT ---------------- */
 .chat-section{min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -220,6 +223,7 @@ button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
         <div class="jaw"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="sweep"></div>
       </div>
+      <canvas id="avatar3d" class="avatar3d" width="260" height="260"></canvas>
     </div>
     <div id="core-label" class="core-label">AGUARDANDO COMANDO</div>
   </section>
@@ -513,5 +517,7 @@ missionsBtn.onclick=async()=>{
 setState('IDLE');
 addBubble('agent','echo','Sistemas online. Descreva o objetivo da missão para começar.','AGENTE');
 </script>
+<script src="/three.min.js"></script>
+<script src="/ultron-avatar.js"></script>
 </body>
 </html>

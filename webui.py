@@ -158,6 +158,7 @@ class AgentDriver:
         coder_cfg = cfg.get("coder") or {}
         if coder_cfg.get("enabled", True) and coder_cfg.get("base_url"):
             coder_llm = LLMClient(base_url=coder_cfg["base_url"], api_key=api_key)
+        self._base_llm = base_llm
         self.llm = StreamingLLM(base_llm, self._on_delta, self._on_tokens)
 
         registry = ToolRegistry(self.gate)
@@ -580,6 +581,26 @@ class AgentDriver:
                 self.bus.publish({"type": "provision", "text": f"{cmd[1]} falhou (exit {proc.returncode}).", "done": True})
                 return
         self.bus.publish({"type": "provision", "text": "Tudo pronto: orquestrador (8888) + coder (8889). Recarregue a página para usar.", "done": True})
+        self.reload_config()
+
+    def reload_config(self) -> None:
+        """Re-lê config.json após o provisionamento (atualiza modelo/URL/chave exibidos)."""
+        import json
+        try:
+            cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        remote_url = cfg.get("server", {}).get("remote_url", "").strip()
+        self._remote = bool(remote_url)
+        self.base_url = remote_url or self.base_url
+        self.api_key = cfg.get("server", {}).get("api_key", "").strip() or self.api_key
+        self.models = cfg.get("models") or {}
+        self.current_model = cfg.get("current_model", self.current_model)
+        self.pod = cfg.get("pod") or {}
+        # re-aponta o cliente LLM (orquestrador) para o novo pod/URL/chave
+        if getattr(self, "_base_llm", None) is not None:
+            self._base_llm.base_url = self.base_url.rstrip("/")
+            self._base_llm.api_key = self.api_key
 
     def _do_provision(self, ssh_user: str) -> None:
         script = str(ROOT / "scripts" / "provision_pod.py")
@@ -598,6 +619,7 @@ class AgentDriver:
         proc.wait()
         if proc.returncode == 0:
             self.bus.publish({"type": "provision", "text": "Provisionamento concluído. Recarregue a página para usar o novo pod.", "done": True})
+            self.reload_config()
         else:
             self.bus.publish({"type": "provision", "text": f"Provisionamento falhou (exit {proc.returncode}).", "done": True})
 

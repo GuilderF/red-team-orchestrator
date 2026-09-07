@@ -131,13 +131,21 @@ def ssh_run(remote_cmd: str) -> str:
 
 def cmd_up() -> None:
     print(f"[1/4] iniciando o pod {POD_ID} ...")
-    try:
-        # RunPod renomeou podStart -> podResume (novo schema GraphQL).
-        d = graphql(f'mutation {{ podResume(input: {{podId: "{POD_ID}", gpuCount: 1}}) {{ id desiredStatus }} }}')
-        st = ((d.get("data") or {}).get("podResume") or {}).get("desiredStatus", d)
-        print(f"      -> {st}")
-    except urllib.error.HTTPError as e:
-        sys.exit(f"      ERRO: HTTP {e.code} ao iniciar (chave válida?).")
+    resumed = False
+    for attempt in range(1, 6):
+        try:
+            # RunPod renomeou podStart -> podResume (novo schema GraphQL).
+            d = graphql(f'mutation {{ podResume(input: {{podId: "{POD_ID}", gpuCount: 1}}) {{ id desiredStatus }} }}')
+            st = ((d.get("data") or {}).get("podResume") or {}).get("desiredStatus", d)
+            print(f"      -> {st}")
+            resumed = True
+            break
+        except urllib.error.HTTPError as e:
+            err = e.read().decode("utf-8", "replace")[:120] if hasattr(e, "read") else str(e)
+            print(f"      tentativa {attempt}/5: HTTP {e.code} ({err}) — sem GPU? retentando em 60s...")
+            time.sleep(60)
+    if not resumed:
+        sys.exit("      ERRO: não conseguiu iniciar o pod (sem GPU disponível? tente mais tarde ou migre).")
 
     print("[2/4] aguardando o pod ficar RUNNING ...")
     for i in range(36):

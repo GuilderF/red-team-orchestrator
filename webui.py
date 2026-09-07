@@ -252,7 +252,18 @@ class AgentDriver:
     def _on_tokens(self, n: int) -> None:
         self._tokens_used += n
 
+    def _touch_heartbeat(self) -> None:
+        now = time.time()
+        if now - getattr(self, "_last_hb", 0) < 10:
+            return
+        self._last_hb = now
+        try:
+            (Path.home() / ".redteam" / "heartbeat").write_text(str(now))
+        except OSError:
+            pass
+
     def _on_progress(self, event: str, detail: str) -> None:
+        self._touch_heartbeat()
         if event == "thinking":
             self.bus.publish({"type": "thinking", "detail": detail})
         elif event == "tool_call":
@@ -409,6 +420,7 @@ class AgentDriver:
         self._ensure_running(objective)
         self._tokens_used = 0
         self._started_at = time.time()
+        self._touch_heartbeat()
         try:
             result = self.orch.run(objective, self.gate, resume=resume)
         except GateError as e:

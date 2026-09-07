@@ -15,6 +15,10 @@ class TestRoe(unittest.TestCase):
                      "privesc_enum", "credential_attack"):
             self.assertIn(tool, ROE_SYSTEM_PROMPT)
 
+    def test_has_confidence_loop(self):
+        for marker in ("KNOW", "THINK", "TEST", "VALIDATE", ">80%", "50-80%", "<50%"):
+            self.assertIn(marker, ROE_SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()

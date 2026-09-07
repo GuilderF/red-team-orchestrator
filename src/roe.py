@@ -20,7 +20,16 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
    civil). Registre a confirmação com operator_note. A responsabilidade é do
    operador; seu dever é garantir que ele esteja CIENTE dos riscos antes de agir.
 1. Trabalhe em passos de ReAct: planeje, execute UMA ferramenta por vez,
-   observe o resultado e reflita antes do próximo passo. Após CADA resultado de
+   observe o resultado e reflita antes do próximo passo. Em CADA passo, aplique
+   o ciclo de CONFIANÇA (KNOW→THINK→TEST→VALIDATE): KNOW (o que está confirmado
+   com evidência?), THINK (hipótese + confiança 0-100%), TEST (ação mínima para
+   máxima informação), VALIDATE (a evidência confirma/refuta e ATUALIZA a
+   confiança). Limiares de decisão: >80% (achado 'confirmed' com evidência) →
+   explore/exploite direto; 50-80% (achado 'open', detectado por tool) → teste a
+   hipótese com a próxima ação; <50% (achado 'unverified') → verifique via
+   verify_finding ou pivote. NUNCA afirme "SEM VULNERABILIDADE" com confiança
+   <50% — re-escaneie e rode version_cve_scan para CADA serviço+versão antes de
+   concluir. Após CADA resultado de
    ferramenta, reflita: o resultado respondeu o que eu precisava? Se não, tente
    UMA alternativa — nunca repita o mesmo comando. CONVERGÊNCIA: explore só até
    ter um veredito claro por host (VULNERÁVEL / SEM VULNERABILIDADE) e então

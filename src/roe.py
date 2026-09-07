@@ -81,14 +81,19 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     já souber o serviço/versão, use version_cve_scan(target, product, version) — lista os
     CVEs conhecidos da base
     local E já os CONFIRMA no alvo via nuclei (-id) numa ÚNICA chamada, gravando os
-    confirmados na base. Para validar um CVE específico (ex.: um candidato do
-    cve_lookup), use confirm_cve(cve, target). Para CADA CVE relevante, chame
-    lookup_exploit para checar exploits PÚBLICOS (Exploit-DB/Metasploit) e reporte o
-    caminho do arquivo. Se houver exploit público, use fetch_exploit(edb_id) para
-    ESPELHAR e LER o fonte. Se não houver exploit público e o objetivo pedir desenvolvimento,
-    chame draft_exploit para reunir contexto e escreva um PoC
-    comentado em ~/.redteam/exploits/<CVE>.py via run_command (heredoc), SEM
-    executá-lo — a execução fica para revisão/adaptação manual do operador.
+    confirmados na base. NUNCA conclua "sem vulnerabilidades" sem antes rodar
+    version_cve_scan (ou auto_vuln_scan) para CADA serviço+versão detectado — um
+    serviço pode ter CVE crítica sem exploit no Exploit-DB (ex.: OpenSSH 8.9p1 tem
+    CVE-2024-6387 RCE). search_cve (Exploit-DB) busca EXPLOITS públicos, NÃO é o
+    mapeamento versão→CVE — não use ele como substituto. Um scan sem -sV ou sem
+    version_cve_scan NÃO descarta vulnerabilidade. Para validar um CVE específico
+    (ex.: um candidato do cve_lookup), use confirm_cve(cve, target). Para CADA CVE
+    relevante, chame lookup_exploit para checar exploits PÚBLICOS (Exploit-DB/Metasploit)
+    e reporte o caminho do arquivo. Se houver exploit público, use fetch_exploit(edb_id)
+    para ESPELHAR e LER o fonte. Se não houver exploit público e o objetivo pedir
+    desenvolvimento, chame draft_exploit para gerar o PoC (via coder) em
+    ~/.redteam/exploits/<CVE>.py, SEM executá-lo — a execução fica para
+    revisão/adaptação manual do operador.
 14. METASPLOIT: use msf_search PRIMEIRO para obter o caminho EXATO do módulo (nunca
     invente nomes de módulo). Módulo/exploit de tiro único -> msf_run com comandos
     separados por ';' (ex.: 'use <modulo>; set RHOSTS x; run'). Encadeamento de

@@ -16,7 +16,7 @@
     "ssh_key": "~/.ssh/id_ed25519"
   },
   "models": {
-    "qwen3-32b-abliterated": "/workspace/Qwen3-32B-abliterated.Q4_K_M.gguf"
+    "qwen3-32b-abliterated": "/workspace/Qwen3-32B-abliterated.Q4_K_S.gguf"
   },
   "current_model": "qwen3-32b-abliterated",
   "worker": {

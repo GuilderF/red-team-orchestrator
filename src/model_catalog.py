@@ -14,17 +14,17 @@ from typing import Any
 CATALOG: list[dict[str, Any]] = [
     {
         "id": "qwen3-32b-abliterated",
-        "name": "Qwen3-32B Abliterated (Q4_K_M, uncensored)",
+        "name": "Qwen3-32B Abliterated (Q4_K_S, uncensored)",
         "repo": "mradermacher/Qwen3-32B-abliterated-GGUF",
-        "file": "Qwen3-32B-abliterated.Q4_K_M.gguf",
-        "url": "https://huggingface.co/mradermacher/Qwen3-32B-abliterated-GGUF/resolve/main/Qwen3-32B-abliterated.Q4_K_M.gguf",
-        "size_gb": 19.8,
-        "size_bytes": 19800000000,
+        "file": "Qwen3-32B-abliterated.Q4_K_S.gguf",
+        "url": "https://huggingface.co/mradermacher/Qwen3-32B-abliterated-GGUF/resolve/main/Qwen3-32B-abliterated.Q4_K_S.gguf",
+        "size_gb": 18.77,
+        "size_bytes": 18771245408,
         "min_vram_gb": 24,
         "ctx": 32768,
         "cache": "q4_0",
         "priority": 1,
-        "note": "Qwen3-32B abliterado — instruction-following/tool-calling muito melhor que o 70B abliterated (o gargalo de precisão); cabe em 24GB (use q8_0 se tiver 48GB)",
+        "note": "Qwen3-32B abliterado — instruction-following/tool-calling muito melhor que o 70B abliterated; Q4_K_S cabe em 24GB (RTX 3090) com ctx 32k + cache q4_0",
     },
     {
         "id": "llama-3.3-70b-abliterated",

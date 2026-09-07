@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.tools.pod import build_pod_tools, pod_deploy_tool, pod_status_tool
+from src.tools.pod import build_pod_tools, pod_balance_tool, pod_deploy_tool, pod_status_tool
 from src.tools.registry import ToolRegistry
 
 
@@ -35,8 +35,16 @@ class TestPodTools(unittest.TestCase):
     def test_registered(self):
         reg = ToolRegistry(AuthorizationGate())
         build_pod_tools(reg)
-        for name in ("pod_status", "pod_deploy", "pod_stop", "pod_resume"):
+        for name in ("pod_status", "pod_deploy", "pod_stop", "pod_resume", "pod_balance"):
             self.assertIn(name, reg.names())
+
+    def test_balance(self):
+        resp = {"data": {"myself": {"clientBalance": 25.5, "currentSpendPerHr": 0.51, "spendLimit": 80}}}
+        with self._patch_graphql(resp):
+            out = pod_balance_tool({})
+        self.assertIn("25.50", out)
+        self.assertIn("0.51", out)
+        self.assertIn("Autonomia", out)
 
 
 if __name__ == "__main__":

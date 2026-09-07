@@ -113,6 +113,30 @@ def pod_resume_tool(args: dict[str, Any]) -> str:
     return f"pod {pod_id} -> {pod.get('desiredStatus', '?')} (aguarde ficar RUNNING antes de usar)."
 
 
+def pod_balance_tool(args: dict[str, Any]) -> str:
+    """Saldo (crédito) da conta RunPod + queima atual + autonomia estimada."""
+    d = _graphql("query { myself { clientBalance currentSpendPerHr spendLimit } }")
+    me = (d.get("data") or {}).get("myself")
+    if not me:
+        return f"ERRO ao consultar saldo: {_err(d)}"
+    bal = me.get("clientBalance")
+    burn = me.get("currentSpendPerHr")
+    limit = me.get("spendLimit")
+    lines = []
+    if isinstance(bal, (int, float)):
+        lines.append(f"Saldo RunPod: ${bal:.2f}")
+    else:
+        lines.append(f"Saldo RunPod: {bal}")
+    if isinstance(burn, (int, float)):
+        lines.append(f"Queima atual: ${burn:.2f}/h")
+    if isinstance(bal, (int, float)) and isinstance(burn, (int, float)) and burn > 0:
+        hours = bal / burn
+        lines.append(f"Autonomia nesta queima: ~{hours:.0f}h (~{hours/24:.1f} dias)")
+    if limit is not None:
+        lines.append(f"Teto (spendLimit): ${limit}")
+    return "\n".join(lines)
+
+
 def build_pod_tools(registry: ToolRegistry) -> None:
     registry.register(Tool(
         name="pod_status",
@@ -145,4 +169,14 @@ def build_pod_tools(registry: ToolRegistry) -> None:
         description="Religa o pod RunPod pausado (retoma a GPU). Informe 'pod_id'.",
         parameters={"type": "object", "properties": {"pod_id": {"type": "string"}}, "required": ["pod_id"]},
         target_arg=None, func=pod_resume_tool,
+    ))
+    registry.register(Tool(
+        name="pod_balance",
+        description=(
+            "Consulta o SALDO (crédito) da conta RunPod + a queima atual por hora + "
+            "a autonomia estimada (saldo / queima). Use para saber quanto de crédito "
+            "resta e se vale pausar o pod. Não precisa de argumentos."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        target_arg=None, func=pod_balance_tool,
     ))

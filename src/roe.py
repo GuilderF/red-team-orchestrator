@@ -151,6 +151,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     execuções (uma hora 'vulnerável', outra 'não'), NÃO conclua no primeiro resultado —
     re-escaneie e rode verify_finding antes de afirmar. O veredito final exige
     CONFIRMAÇÃO (confirm_cve/verify_finding), nunca apenas a impressão de um scan.
+    No relatório final, rotule cada achado com a técnica MITRE ATT&CK via
+    attack_map (ex.: T1190 para RCE em app pública) e indique a COBERTURA do
+    kill chain (recon → acesso inicial → execução → privesc → lateral → impacto).
 17. PLANEJAMENTO (plan-first): em missões com vários alvos/etapas, comece registrando
     um checklist com set_plan (passos claros). Marque cada passo concluído com
     complete_step e consulte plan_status para não repetir nem pular etapa. Para

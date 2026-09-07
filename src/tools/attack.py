@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.mitre import FINDING_TO_TECHNIQUES, map_finding, technique
 from src.tools.registry import Tool, ToolRegistry
 
 # Cadeias prováveis por tipo de achado/primitiva, com score (probabilidade × impacto).
@@ -67,7 +68,49 @@ def attack_paths_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def attack_map_tool(args: dict[str, Any]) -> str:
+    """Mapeia um achado/técnica para o MITRE ATT&CK (T-código + tática)."""
+    finding_type = str(args.get("finding_type") or "").strip().lower()
+    tid = str(args.get("technique") or "").strip().upper()
+    if finding_type:
+        m = map_finding(finding_type)
+        if not m:
+            return f"Sem mapeamento MITRE para '{finding_type}'. Tipos: {', '.join(sorted(FINDING_TO_TECHNIQUES))}."
+        lines = [f"MITRE ATT&CK para '{finding_type}':"]
+        for t in m:
+            lines.append(f"  {t['id']} — {t['name']} [{t['tactic']} ({t['tactic_id']})]")
+        return "\n".join(lines)
+    if tid:
+        t = technique(tid)
+        if not t:
+            return f"Técnica '{tid}' desconhecida no catálogo local (curated)."
+        return f"{t['id']} — {t['name']} [{t['tactic']} ({t['tactic_id']})]"
+    return "ERRO: informe 'finding_type' (ex.: sqli, brute_force, credential) ou 'technique' (ex.: T1190)."
+
+
 def build_attack_tools(registry: ToolRegistry) -> None:
+    registry.register(
+        Tool(
+            name="attack_map",
+            description=(
+                "Mapeia um achado/técnica para o MITRE ATT&CK: 'finding_type' (sqli, "
+                "xss, ssrf, upload, rce, lfi, brute_force, credential, privesc, lateral, "
+                "exfiltration, impact...) devolve as T-códigos + tática correspondentes; "
+                "ou 'technique' (ex.: T1190) descreve uma técnica. Use para rotular o "
+                "relatório final no padrão MITRE e rastrear a cobertura do kill chain."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "finding_type": {"type": "string", "description": "Tipo do achado (sqli, brute_force, credential, rce...)."},
+                    "technique": {"type": "string", "description": "T-código MITRE (ex.: T1190) para descrever."},
+                },
+                "required": [],
+            },
+            target_arg=None,
+            func=attack_map_tool,
+        )
+    )
     registry.register(
         Tool(
             name="attack_paths",

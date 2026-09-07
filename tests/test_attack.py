@@ -3,7 +3,8 @@
 import unittest
 
 from src.gate import AuthorizationGate
-from src.tools.attack import ATTACK_GRAPH, attack_paths_tool, build_attack_tools
+from src.mitre import TACTICS, TECHNIQUES, map_finding
+from src.tools.attack import ATTACK_GRAPH, attack_map_tool, attack_paths_tool, build_attack_tools
 from src.tools.registry import ToolRegistry
 
 
@@ -36,6 +37,40 @@ class TestAttackPaths(unittest.TestCase):
         for k in ("sqli", "ssrf", "upload", "rce", "lfi", "credential"):
             self.assertIn(k, ATTACK_GRAPH)
             self.assertTrue(ATTACK_GRAPH[k])
+
+
+class TestMitre(unittest.TestCase):
+    def test_tactics_complete(self):
+        self.assertEqual(len(TACTICS), 14)
+
+    def test_map_sqli(self):
+        m = map_finding("sqli")
+        self.assertTrue(m)
+        self.assertEqual(m[0]["id"], "T1190")
+        self.assertEqual(m[0]["tactic"], "Initial Access")
+
+    def test_map_brute_force(self):
+        m = map_finding("brute_force")
+        self.assertEqual(m[0]["id"], "T1110")
+        self.assertEqual(m[0]["tactic"], "Credential Access")
+
+    def test_techniques_valid(self):
+        for tid, (name, tactic) in TECHNIQUES.items():
+            self.assertTrue(tid.startswith("T"), tid)
+            self.assertIn(tactic, TACTICS, tid)
+            self.assertTrue(name.strip())
+
+    def test_attack_map_tool_finding(self):
+        out = attack_map_tool({"finding_type": "rce"})
+        self.assertIn("T1190", out)
+        self.assertIn("Execution", out)
+
+    def test_attack_map_tool_technique(self):
+        out = attack_map_tool({"technique": "T1110"})
+        self.assertIn("Brute Force", out)
+
+    def test_attack_map_tool_missing(self):
+        self.assertIn("ERRO", attack_map_tool({}))
 
 
 if __name__ == "__main__":

@@ -84,31 +84,50 @@ main{
 .ring2::before{top:50%;right:-3px}.ring2::after{bottom:-3px;left:50%}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes spinrev{to{transform:rotate(-360deg)}}
-.orb{
-  width:100px;height:100px;border-radius:50%;position:relative;
+.bot-head{position:relative;width:150px;height:176px;display:flex;flex-direction:column;align-items:center;justify-content:center;filter:drop-shadow(0 0 16px rgba(255,70,20,.3))}
+.helm{
+  position:absolute;top:2px;left:50%;transform:translateX(-50%);
+  width:124px;height:100px;
+  clip-path:polygon(50% 0, 93% 20%, 86% 78%, 50% 100%, 14% 78%, 7% 20%);
+  background:linear-gradient(180deg,rgba(62,30,19,.92),rgba(18,9,7,.97) 60%,rgba(48,22,13,.92));
+  border:1px solid rgba(255,110,40,.35);
+  box-shadow:inset 0 0 24px rgba(255,80,30,.16), 0 0 16px rgba(255,60,15,.22);
+}
+.core-orb{
+  position:absolute;top:34px;left:50%;transform:translateX(-50%);
+  width:66px;height:66px;border-radius:50%;z-index:2;
   background:radial-gradient(circle at 42% 38%,#fff7e8 0%,#ffd9a0 8%,var(--orange) 26%,var(--red) 52%,#6a0d00 80%,transparent 100%);
-  box-shadow:0 0 24px rgba(255,70,20,.9),0 0 70px rgba(255,60,15,.55),0 0 130px rgba(255,45,0,.35);
-  animation:pulse 3.2s ease-in-out infinite;
+  box-shadow:0 0 24px rgba(255,70,20,.95),0 0 62px rgba(255,60,15,.6),0 0 116px rgba(255,45,0,.4);
+  animation:corepulse 3.2s ease-in-out infinite;
 }
-@keyframes pulse{
-  0%,100%{transform:scale(1);box-shadow:0 0 24px rgba(255,70,20,.9),0 0 70px rgba(255,60,15,.55),0 0 130px rgba(255,45,0,.35)}
-  50%{transform:scale(1.06);box-shadow:0 0 34px rgba(255,90,25,1),0 0 95px rgba(255,70,15,.7),0 0 170px rgba(255,50,0,.45)}
+@keyframes corepulse{0%,100%{transform:translateX(-50%) scale(1)}50%{transform:translateX(-50%) scale(1.09)}}
+.visor{position:absolute;top:46px;left:50%;transform:translateX(-50%);display:flex;gap:26px;z-index:3}
+.eye{
+  position:relative;width:11px;height:36px;border-radius:2px;
+  background:rgba(255,70,20,.92);
+  box-shadow:0 0 10px var(--red),0 0 26px var(--red),0 0 48px rgba(255,45,0,.6);
+  transform:rotate(16deg);overflow:hidden;
 }
-.face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px}
-.eyes{display:flex;gap:21px;align-items:center}
-.eye{width:6px;height:29px;border-radius:2px;background:var(--red-bright);box-shadow:0 0 10px var(--red),0 0 26px var(--red),0 0 50px rgba(255,45,0,.55);transform:rotate(15deg);animation:eyeglow 2.6s ease-in-out infinite}
-.eye:last-child{transform:rotate(-15deg)}
-.mouth{width:34px;height:4px;border-radius:2px;background:var(--red-bright);box-shadow:0 0 10px var(--red),0 0 24px var(--red);animation:eyeglow 2.6s ease-in-out infinite}
-@keyframes eyeglow{0%,100%{opacity:.6}50%{opacity:1}}
+.eye:last-child{transform:rotate(-16deg)}
+.eye::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);transform:translateX(-120%);animation:eyescan 3.2s linear infinite}
+@keyframes eyescan{0%{transform:translateX(-120%)}55%,100%{transform:translateX(150%)}}
+.jaw{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:4px;z-index:3}
+.jaw i{width:5px;height:8px;border-radius:1px;background:var(--amber);box-shadow:0 0 6px var(--orange);animation:jawtalk 1.6s ease-in-out infinite}
+.jaw i:nth-child(2){animation-delay:.12s}.jaw i:nth-child(3){animation-delay:.24s}.jaw i:nth-child(4){animation-delay:.36s}.jaw i:nth-child(5){animation-delay:.48s}
+@keyframes jawtalk{0%,100%{height:6px;opacity:.45}50%{height:17px;opacity:1}}
+.sweep{position:absolute;left:7%;width:86%;height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent);box-shadow:0 0 12px var(--orange);opacity:0;animation:sweep 5.6s linear infinite;z-index:4}
+@keyframes sweep{0%{top:2%;opacity:0}7%{opacity:.85}93%{opacity:.85}100%{top:97%;opacity:0}}
 .core-label{font-family:var(--disp);letter-spacing:3px;font-size:11px;color:var(--dim);margin-top:8px;text-align:center;min-height:16px;transition:color .3s}
-.core.state-running .orb{animation:pulse-fast .9s ease-in-out infinite}
-@keyframes pulse-fast{
-  0%,100%{transform:scale(1);box-shadow:0 0 28px rgba(255,80,25,.95),0 0 80px rgba(255,60,15,.6),0 0 150px rgba(255,45,0,.4)}
-  50%{transform:scale(1.1);box-shadow:0 0 44px rgba(255,110,35,1),0 0 120px rgba(255,80,15,.8),0 0 210px rgba(255,55,0,.55)}
+.core.state-running .core-orb{animation:corepulse-fast .9s ease-in-out infinite}
+@keyframes corepulse-fast{
+  0%,100%{transform:translateX(-50%) scale(1);box-shadow:0 0 30px rgba(255,85,28,.95),0 0 85px rgba(255,60,15,.6),0 0 155px rgba(255,45,0,.42)}
+  50%{transform:translateX(-50%) scale(1.13);box-shadow:0 0 46px rgba(255,115,38,1),0 0 125px rgba(255,82,15,.82),0 0 215px rgba(255,55,0,.58)}
 }
+.core.state-running .jaw i{animation-duration:.5s}
+.core.state-running .eye::after{animation-duration:1s}
 .core.state-running .core-label{color:var(--amber);text-shadow:0 0 10px rgba(255,120,24,.6)}
 .core.state-done .core-label{color:#8fe3a0}
-.core.state-done .orb{animation-duration:5s}
+.core.state-done .core-orb{animation-duration:5s}
 
 /* ---------------- CHAT ---------------- */
 .chat-section{min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -194,7 +213,13 @@ button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
       <div class="ring ring1"></div>
       <div class="ring ring2"></div>
       <div class="ring ring3"></div>
-      <div class="orb"><div class="face"><div class="eyes"><div class="eye"></div><div class="eye"></div></div><div class="mouth"></div></div></div>
+      <div class="bot-head">
+        <div class="helm"></div>
+        <div class="core-orb"></div>
+        <div class="visor"><span class="eye"></span><span class="eye"></span></div>
+        <div class="jaw"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="sweep"></div>
+      </div>
     </div>
     <div id="core-label" class="core-label">AGUARDANDO COMANDO</div>
   </section>

@@ -66,6 +66,19 @@ def pod_deploy_tool(args: dict[str, Any]) -> str:
     name = str(args.get("name") or "redteam-brain").strip()
     cloud = str(args.get("cloud_type") or "COMMUNITY").strip().upper()
     image = str(args.get("image") or DEFAULT_IMAGE).strip()
+    r = _deploy_pod(gpu=gpu, cloud=cloud, name=name, image=image)
+    if r is None:
+        return "ERRO ao criar pod (sem GPU disponível? chave válida?)."
+    pid, ssh_user = r
+    return (
+        f"Pod criado: id={pid} | ssh_user={ssh_user} | gpu={gpu} | cloud={cloud}.\n"
+        f"Provisione com: python3 scripts/provision_pod.py --ssh-user {ssh_user} --model-id qwen3-32b-abliterated"
+    )
+
+
+def _deploy_pod(gpu: str = DEFAULT_GPU, cloud: str = "COMMUNITY",
+                name: str = "redteam-brain", image: str = DEFAULT_IMAGE) -> tuple[str, str] | None:
+    """Cria um pod e devolve (pod_id, ssh_user), ou None se falhar."""
     q = f'''mutation {{
       podFindAndDeployOnDemand(input: {{
         name: "{name}",
@@ -83,12 +96,9 @@ def pod_deploy_tool(args: dict[str, Any]) -> str:
     pod = (d.get("data") or {}).get("podFindAndDeployOnDemand") or {}
     pid = pod.get("id")
     if not pid:
-        return f"ERRO ao criar pod: {_err(d)}"
+        return None
     ssh_user = (pod.get("machine") or {}).get("podHostId") or f"{pid}-?"
-    return (
-        f"Pod criado: id={pid} | ssh_user={ssh_user} | gpu={gpu} | cloud={cloud}.\n"
-        f"Provisione com: python3 scripts/provision_pod.py --ssh-user {ssh_user} --model-id qwen3-32b-abliterated"
-    )
+    return pid, ssh_user
 
 
 def pod_stop_tool(args: dict[str, Any]) -> str:

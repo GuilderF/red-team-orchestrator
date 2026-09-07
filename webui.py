@@ -546,6 +546,41 @@ class AgentDriver:
         threading.Thread(target=self._do_provision, args=(ssh_user,), daemon=True).start()
         return {"state": "provisioning"}
 
+    def deploy_new_pod(self) -> dict:
+        """Cria um pod NOVO e provisiona tudo (orquestrador + coder), num clique."""
+        from src.tools.pod import _deploy_pod
+        self.bus.publish({"type": "provision", "text": "Criando pod novo via GraphQL (podFindAndDeployOnDemand)..."})
+        r = _deploy_pod()
+        if r is None:
+            return {"error": "não conseguiu criar o pod (sem GPU disponível? chave RunPod em ~/.redteam/runpod_api_key?)"}
+        pod_id, ssh_user = r
+        self.bus.publish({"type": "provision", "text": f"Pod criado: {pod_id} ({ssh_user}). Provisionando os dois modelos..."})
+        threading.Thread(target=self._do_full_provision, args=(ssh_user,), daemon=True).start()
+        return {"state": "deploying", "pod_id": pod_id, "ssh_user": ssh_user}
+
+    def _do_full_provision(self, ssh_user: str) -> None:
+        """Provisiona orquestrador (8888) + coder (8889) em sequência, em background."""
+        scripts = [
+            ["python3", str(ROOT / "scripts" / "provision_pod.py"), "--ssh-user", ssh_user, "--model-id", "qwen3-32b-abliterated"],
+            ["python3", str(ROOT / "scripts" / "deploy_coder.py"), "--ssh-user", ssh_user],
+        ]
+        for cmd in scripts:
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            except FileNotFoundError:
+                self.bus.publish({"type": "provision", "text": f"ERRO: {cmd[1]} não encontrado.", "done": True})
+                return
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                line = line.rstrip("\n")
+                if line:
+                    self.bus.publish({"type": "provision", "text": line})
+            proc.wait()
+            if proc.returncode != 0:
+                self.bus.publish({"type": "provision", "text": f"{cmd[1]} falhou (exit {proc.returncode}).", "done": True})
+                return
+        self.bus.publish({"type": "provision", "text": "Tudo pronto: orquestrador (8888) + coder (8889). Recarregue a página para usar.", "done": True})
+
     def _do_provision(self, ssh_user: str) -> None:
         script = str(ROOT / "scripts" / "provision_pod.py")
         try:
@@ -725,6 +760,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(driver.switch_model(mid))
             elif self.path == "/api/provision":
                 self._json(driver.provision_pod(str(data.get("ssh_user", ""))))
+            elif self.path == "/api/deploy":
+                self._json(driver.deploy_new_pod())
             else:
                 self.send_error(404)
         except GateError as e:

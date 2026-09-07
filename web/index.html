@@ -459,7 +459,12 @@ autoresumeTag.onclick=async()=>{
 };
 const provBtn=document.getElementById('provision-btn');
 provBtn.onclick=()=>{
-  const u=prompt('Usuário SSH do pod (ex.: zl5w04rpocet2r-64412303):');
+  if(confirm('Criar um pod NOVO e provisionar os dois modelos automaticamente?\n\nOK = criar novo pod\nCancelar = provisionar um pod já existente')){
+    addBubble('agent','step','Criando pod novo + provisionando orquestrador e coder...','AGENTE');
+    post('/api/deploy',{});
+    return;
+  }
+  const u=prompt('Usuário SSH do pod EXISTENTE (ex.: zl5w04rpocet2r-64412303):');
   if(!u)return;
   addBubble('agent','step','Provisionando pod via '+u+'...','AGENTE');
   post('/api/provision',{ssh_user:u});

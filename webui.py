@@ -163,7 +163,7 @@ class AgentDriver:
         build_system_tools(registry)
         build_targets_tools(registry)
         build_vuln_tools(registry)
-        build_cve_tools(registry)
+        build_cve_tools(registry, coder_llm=coder_llm, gate=self.gate)
         build_creds_tools(registry)
         build_autovuln_tools(registry)
         build_findings_tools(registry)

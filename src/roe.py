@@ -110,9 +110,12 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
       ghdb_search (dorks do Google Hacking Database; ghdb_categories lista as
       categorias).
     - exploit-dev: nvd_search (CVEs recentes), lookup_exploit/fetch_exploit (exploit
-      público), draft_exploit (esqueleto de PoC), crash_analyze (fuzz→exploitabilidade),
+      público), draft_exploit (GERA o PoC real via coder), crash_analyze (fuzz→exploitabilidade),
       exploit_test (validar PoC) e develop_exploit (ITERAR o PoC: testar→corrigir→
-      re-testar até funcionar). NÃO abandone um PoC que falhou — depure com develop_exploit.
+      re-testar até funcionar). Para ESCREVER código de exploit/PoC, SEMPRE use
+      draft_exploit ou develop_exploit (usam o coder) — NÃO escreva código inline no
+      loop principal (o modelo de chat é pior pra código). NÃO abandone um PoC que
+      falhou — depure com develop_exploit.
     - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
     Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
     Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).

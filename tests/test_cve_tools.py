@@ -9,6 +9,7 @@ from src.tools.cve import (
     build_cve_tools,
     confirm_cve_tool,
     cve_lookup_tool,
+    draft_exploit_tool,
     fetch_exploit_tool,
     lookup_exploit_tool,
     version_cve_scan_tool,
@@ -210,6 +211,19 @@ class TestLookupExploitFunctional(unittest.TestCase):
             out = lookup_exploit_tool({"cve": "CVE-2011-2523"})
         self.assertIn("fetch_exploit", out)
         self.assertIn("49757", out)
+
+
+class TestDraftExploitCoder(unittest.TestCase):
+    def test_build_cve_tools_accepts_coder(self):
+        reg = ToolRegistry(AuthorizationGate())
+        build_cve_tools(reg, coder_llm=mock.Mock(), gate=AuthorizationGate())
+        self.assertIn("draft_exploit", reg.names())
+
+    def test_draft_exploit_no_coder_writes_skeleton(self):
+        with mock.patch("src.tools.cve.query_cve", return_value=None), \
+             mock.patch("src.tools.cve._searchsploit_for_cve", return_value=([], None)):
+            out = draft_exploit_tool({"cve": "CVE-2024-0000"})
+        self.assertIn("esqueleto", out.lower())
 
 
 if __name__ == "__main__":

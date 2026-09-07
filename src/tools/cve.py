@@ -17,6 +17,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from src.subagent import run_subagent
+
 from src.cve_db import query_by_product, query_cve
 from src.tools.registry import Tool, ToolRegistry
 from src.tools.vuln import record_nuclei_findings, run_nuclei
@@ -209,11 +211,31 @@ def fetch_exploit_tool(args: dict[str, Any]) -> str:
     return f"Exploit EDB {edb} espelhado em {dest} ({len(src)} chars). Fonte:\n{head}"
 
 
-def draft_exploit_tool(args: dict[str, Any]) -> str:
-    """Reúne contexto (CVE + exploits públicos) e GERA um esqueleto de PoC em disco.
+def _write_skeleton(poc_path: str, cve: str, cve_block: str, pub_block: str) -> None:
+    skeleton = (
+        f"#!/usr/bin/env python3\n"
+        f"# PoC esqueleto para {cve.upper()} — GERADO por draft_exploit (nada foi executado).\n"
+        f"# CVE: {cve_block}\n"
+        f"# Exploits públicos: {pub_block}\n"
+        f"#\n"
+        f"# TODO: implemente a lógica do exploit.\n"
+        f"import sys\n\n\n"
+        f"def main():\n"
+        f"    target = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'\n"
+        f"    print(f'[!] PoC {cve.upper()} — implementar lógica')\n\n\n"
+        f"if __name__ == '__main__':\n"
+        f"    main()\n"
+    )
+    with open(poc_path, "w", encoding="utf-8") as f:
+        f.write(skeleton)
 
-    NÃO executa nada: escreve um PoC comentado em ~/.redteam/exploits/<CVE>.py
-    para o modelo completar; a execução fica para revisão manual do operador.
+
+def draft_exploit_tool(args: dict[str, Any], ctx: dict[str, Any] | None = None) -> str:
+    """Reúne contexto (CVE + exploits) e GERA o PoC REAL via o coder (se disponível).
+
+    NÃO executa nada: escreve o PoC em ~/.redteam/exploits/<CVE>.py. Com o coder
+    configurado, o código REAL do exploit é gerado por um sub-agente coder; sem
+    coder, cai pro esqueleto comentado.
     """
     cve = str(args.get("cve") or "").strip()
     if not cve:
@@ -248,43 +270,47 @@ def draft_exploit_tool(args: dict[str, Any]) -> str:
         pub_block = "\n".join(lines)
 
     target = str(args.get("target") or "").strip()
+    poc_path = os.path.join(_EXPLOIT_DIR, f"{cve.upper()}.py")
+
+    # Gera o PoC REAL via o coder (sub-agente), se disponível.
+    if ctx and ctx.get("coder_llm"):
+        objective = (
+            f"Escreva o PoC Python COMPLETO e funcional para {cve.upper()} em {poc_path}.\n\n"
+            f"CVE:\n{cve_block}\n\nExploits públicos de referência:\n{pub_block}\n\n"
+            f"Alvo: {target or '(informe o host/porta real se souber)'}.\n"
+            "Use write_file para gravar o script: código REAL do exploit (conecta no alvo, "
+            "envia o payload, demonstra o efeito), auto-contido, recebendo o alvo como argv[1]. "
+            "Se houver exploit público, adapte-o ao contexto. NÃO execute o PoC — só escreva. "
+            "Responda um resumo curto do que escreveu."
+        )
+        try:
+            final, status, _ = run_subagent(
+                ctx["coder_llm"], ctx["registry"], ctx["gate"], objective,
+                ["write_file", "run_command"], max_steps=20,
+                system_prompt=(
+                    "Você é um especialista em escrever exploits/PoCs em Python. "
+                    "Gere o CÓDIGO REAL do exploit (não esqueleto), completo e correto.\n\n"
+                    "TAREFA:\n{objective}"
+                ),
+            )
+            note = f"PoC gerado pelo coder (status={status}) em {poc_path}:\n{final}"
+        except Exception as e:  # noqa: BLE001
+            _write_skeleton(poc_path, cve, cve_block, pub_block)
+            note = f"(coder falhou: {e}) — esqueleto gravado em {poc_path}."
+    else:
+        _write_skeleton(poc_path, cve, cve_block, pub_block)
+        note = f"Esqueleto de PoC gravado em {poc_path} (sem coder — complete a lógica)."
+
     out = [
-        "RASCUNHO DE EXPLOIT — contexto reunido (nada foi executado).",
+        f"RASCUNHO DE EXPLOIT para {cve.upper()} (nada foi executado).",
         "",
         f"CVE: {cve_block}",
         "",
         "Exploits públicos:",
         pub_block,
         "",
-        "PRÓXIMO PASSO (modelo): escreva um PoC comentado em "
-        f"{_EXPLOIT_DIR}/{cve.upper()}.py via run_command (heredoc).",
-        f"Alvo/contexto: {target or '(informar host/porta/serviço se souber)'}.",
-        "Baseie-se no exploit público se existir; senão, monte um esqueleto a partir",
-        "da descrição. NÃO execute o PoC — a execução exige revisão manual.",
+        note,
     ]
-
-    # Gera o esqueleto de PoC em disco (comentado, sem lógica — o modelo completa).
-    poc_path = os.path.join(_EXPLOIT_DIR, f"{cve.upper()}.py")
-    skeleton = (
-        f"#!/usr/bin/env python3\n"
-        f"# PoC esqueleto para {cve.upper()} — GERADO por draft_exploit (nada foi executado).\n"
-        f"# CVE: {cve_block}\n"
-        f"# Exploits públicos: {pub_block}\n"
-        f"#\n"
-        f"# TODO: implemente a lógica do exploit (baseado na descrição e no exploit público).\n"
-        f"import sys\n\n\n"
-        f"def main():\n"
-        f"    target = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'\n"
-        f"    # TODO: exploit logic\n"
-        f"    print(f'[!] PoC {cve.upper()} — implementar lógica')\n\n\n"
-        f"if __name__ == '__main__':\n"
-        f"    main()\n"
-    )
-    with open(poc_path, "w", encoding="utf-8") as f:
-        f.write(skeleton)
-    out.append(f"\nEsqueleto de PoC gravado em: {poc_path} "
-               "(complete a lógica; NÃO execute sem revisão).")
-
     return "\n".join(out)
 
 
@@ -390,7 +416,10 @@ def nvd_search_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def build_cve_tools(registry: ToolRegistry) -> None:
+def build_cve_tools(registry: ToolRegistry, coder_llm: Any | None = None, gate: Any | None = None) -> None:
+    """Registra as tools de CVE. `coder_llm`/`gate` (opcionais) habilitam o
+    draft_exploit a gerar o PoC REAL via sub-agente coder (senão, cai pro esqueleto)."""
+    ctx = {"coder_llm": coder_llm, "gate": gate, "registry": registry}
     registry.register(
         Tool(
             name="cve_lookup",
@@ -517,7 +546,7 @@ def build_cve_tools(registry: ToolRegistry) -> None:
                 "required": ["cve"],
             },
             target_arg=None,
-            func=draft_exploit_tool,
+            func=lambda a: draft_exploit_tool(a, ctx),
         )
     )
     registry.register(

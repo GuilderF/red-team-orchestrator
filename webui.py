@@ -623,6 +623,19 @@ class AgentDriver:
         else:
             self.bus.publish({"type": "provision", "text": f"Provisionamento falhou (exit {proc.returncode}).", "done": True})
 
+    def _model_online(self) -> bool:
+        """True se o orquestrador está respondendo no /v1/models (pod online)."""
+        import urllib.request
+        try:
+            req = urllib.request.Request(
+                self.base_url + "/v1/models",
+                headers={"User-Agent": "curl/8.0", "Authorization": f"Bearer {self.api_key or ''}"},
+            )
+            with urllib.request.urlopen(req, timeout=3) as r:
+                return r.status == 200
+        except Exception:  # noqa: BLE001
+            return False
+
     def snapshot(self) -> dict:
         return {
             "state": self.gate.state.value,
@@ -635,6 +648,7 @@ class AgentDriver:
             "auto_resume": self._auto_resume,
             "models": list(self.models.keys()),
             "current_model": self.current_model,
+            "model_online": self._model_online(),
             "resumable": self._resumable,
         }
 

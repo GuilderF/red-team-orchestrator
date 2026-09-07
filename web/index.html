@@ -260,8 +260,14 @@ const controls=document.getElementById('controls');
 const thinkIndicator=document.getElementById('thinking-indicator');
 const stateTag=document.getElementById('state-tag');
 const modelSelect=document.getElementById('model-select');
-function populateModels(models,current){
+function populateModels(models,current,online){
   modelSelect.innerHTML='';
+  if(!online){
+    const o=document.createElement('option');
+    o.value='';o.textContent='SEM MODELO ONLINE — provisione o pod';o.disabled=true;
+    modelSelect.appendChild(o);
+    return;
+  }
   (models||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;modelSelect.appendChild(o);});
   if(current)modelSelect.value=current;
 }
@@ -425,7 +431,7 @@ connect();
 
 /* snapshot inicial */
 fetch('/api/state').then(r=>r.json()).then(s=>{
-  populateModels(s.models,s.current_model);
+  populateModels(s.models,s.current_model,s.model_online);
   thinkTag.textContent='PENSAMENTO: '+(s.thinking?'ON':'OFF');
   thinkTag.classList.toggle('active',s.thinking);
   torTag.textContent='TOR: '+(s.tor?'ON':'OFF');

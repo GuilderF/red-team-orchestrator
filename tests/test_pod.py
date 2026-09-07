@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.tools.pod import build_pod_tools, pod_balance_tool, pod_deploy_tool, pod_status_tool
+from src.tools.pod import build_pod_tools, pod_balance_tool, pod_deploy_tool, pod_provision_tool, pod_status_tool
 from src.tools.registry import ToolRegistry
 
 
@@ -45,6 +45,16 @@ class TestPodTools(unittest.TestCase):
         self.assertIn("25.50", out)
         self.assertIn("0.51", out)
         self.assertIn("Autonomia", out)
+
+    def test_provision_missing_ssh(self):
+        self.assertIn("ERRO", pod_provision_tool({}))
+
+    def test_provision_spawns_background(self):
+        with mock.patch("subprocess.Popen") as popen, mock.patch("builtins.open", mock.mock_open()):
+            out = pod_provision_tool({"ssh_user": "abc123-64410065"})
+        self.assertIn("background", out)
+        self.assertIn("abc123-64410065", out)
+        popen.assert_called_once()
 
 
 if __name__ == "__main__":

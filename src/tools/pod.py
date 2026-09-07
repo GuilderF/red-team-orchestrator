@@ -137,6 +137,39 @@ def pod_balance_tool(args: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def pod_provision_tool(args: dict[str, Any]) -> str:
+    """Provisiona (baixa modelos + sobe servidores) um pod já criado, em background.
+
+    Roda provision_pod.py (orquestrador, GPU 8888) e deploy_coder.py (coder, CPU
+    8889) em sequência, em background — devolve na hora, sem bloquear. O agente
+    depois checa o progresso via pod_status / health check.
+    """
+    ssh_user = str(args.get("ssh_user") or "").strip()
+    model_id = str(args.get("model_id") or "qwen3-32b-abliterated").strip()
+    with_coder = str(args.get("with_coder") or "true").strip().lower() != "false"
+    if not ssh_user:
+        return "ERRO: informe 'ssh_user' (o retornado por pod_deploy)."
+
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    cmd = (
+        f"cd {root} && python3 scripts/provision_pod.py --ssh-user {ssh_user} "
+        f"--model-id {model_id}"
+    )
+    if with_coder:
+        cmd += f" && python3 scripts/deploy_coder.py --ssh-user {ssh_user}"
+    log = f"/tmp/pod_provision_{ssh_user.split('-')[0]}.log"
+    with open(log, "w") as f:
+        subprocess.Popen(["bash", "-c", cmd], stdout=f, stderr=f)
+    return (
+        f"Provisionamento iniciado em background (log: {log}).\n"
+        f"Orquestrador {model_id} na 8888 + coder na 8889. Acompanhe com pod_status e o health check."
+    )
+
+
 def build_pod_tools(registry: ToolRegistry) -> None:
     registry.register(Tool(
         name="pod_status",
@@ -179,4 +212,19 @@ def build_pod_tools(registry: ToolRegistry) -> None:
         ),
         parameters={"type": "object", "properties": {}, "required": []},
         target_arg=None, func=pod_balance_tool,
+    ))
+    registry.register(Tool(
+        name="pod_provision",
+        description=(
+            "Provisiona um pod JÁ criado: baixa os modelos e sobe o orquestrador "
+            "(GPU 8888) + o coder (CPU 8889) em background. Use depois de pod_deploy. "
+            "'ssh_user' (obrigatório) é o retornado por pod_deploy; 'model_id' default "
+            "'qwen3-32b-abliterated'; 'with_coder'=false pula o coder."
+        ),
+        parameters={"type": "object", "properties": {
+            "ssh_user": {"type": "string"},
+            "model_id": {"type": "string"},
+            "with_coder": {"type": "string"},
+        }, "required": ["ssh_user"]},
+        target_arg=None, func=pod_provision_tool,
     ))

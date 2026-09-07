@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.subagent import build_agent_tools, run_subagent, self_correct_tool
+from src.subagent import PERSONAS, build_agent_tools, delegate_agent_tool, run_subagent, self_correct_tool
 from src.tools.registry import Tool, ToolRegistry
 
 
@@ -94,6 +94,36 @@ class TestSelfCorrect(unittest.TestCase):
         self.assertIn("corrigido", out)
         rs.assert_called_once()
         self.assertEqual(rs.call_args.args[4], ["run_command", "write_file"])
+
+
+class TestPersonas(unittest.TestCase):
+    def test_persona_unknown(self):
+        gate, reg = _registry()
+        ctx = {"llm": FakeLLM([]), "gate": gate, "registry": reg}
+        out = delegate_agent_tool({"objective": "x", "persona": "invalida"}, ctx)
+        self.assertIn("ERRO", out)
+
+    def test_persona_uses_predefined_tools_and_prompt(self):
+        gate, reg = _registry()
+        ctx = {"llm": FakeLLM([]), "gate": gate, "registry": reg}
+        with mock.patch("src.subagent.run_subagent",
+                        return_value=("resumo do recon", "done", None)) as rs:
+            out = delegate_agent_tool({"objective": "recon host X", "persona": "recon"}, ctx)
+        self.assertIn("Sub-agente concluído", out)
+        self.assertEqual(rs.call_args.args[4], PERSONAS["recon"]["tools"])
+        sp = rs.call_args.kwargs.get("system_prompt")
+        assert sp is not None
+        self.assertIn("RECONHECIMENTO", sp)
+        self.assertIn("recon host X", sp)
+
+    def test_tools_without_persona(self):
+        gate, reg = _registry()
+        ctx = {"llm": FakeLLM([]), "gate": gate, "registry": reg}
+        with mock.patch("src.subagent.run_subagent",
+                        return_value=("ok", "done", None)) as rs:
+            delegate_agent_tool({"objective": "x", "tools": ["probe"]}, ctx)
+        self.assertEqual(rs.call_args.args[4], ["probe"])
+        self.assertIsNone(rs.call_args.kwargs.get("system_prompt"))
 
 
 if __name__ == "__main__":

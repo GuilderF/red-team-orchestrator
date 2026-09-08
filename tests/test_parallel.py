@@ -1,50 +1,86 @@
-"""Testes do helper de paralelismo (scan_hosts_parallel)."""
+"""Testes do paralelismo do orquestrador (parallel_delegate + multi_host_scan)."""
 
 import unittest
+from unittest import mock
 
 from src.gate import AuthorizationGate
-from src.parallel import scan_hosts_parallel
+from src.tools.parallel import multi_host_scan_tool, parallel_delegate_tool
+from src.tools.registry import Tool, ToolRegistry
 
 
-def _running_gate():
-    gate = AuthorizationGate()
-    gate.declare_objective("x")
-    gate.confirm_objective()
-    gate.confirm_authorization(scope={"hosts": ["127.0.0.1"]})
-    return gate
+def _gate_running() -> AuthorizationGate:
+    g = AuthorizationGate()
+    g.declare_objective("teste")
+    g.confirm_objective()
+    return g
 
 
-class TestScanHostsParallel(unittest.TestCase):
-    def test_runs_all_hosts(self):
-        calls = []
+class TestParallelDelegate(unittest.TestCase):
+    def _ctx(self):
+        return {
+            "llm": object(),
+            "registry": ToolRegistry(AuthorizationGate()),
+            "gate": _gate_running(),
+        }
 
-        def fake(host):
-            calls.append(host)
-            return f"scan {host}"
+    def test_missing_tasks(self):
+        self.assertIn("ERRO", parallel_delegate_tool({}, self._ctx()))
 
-        res = scan_hosts_parallel(["a", "b", "c"], fake, max_workers=2)
-        self.assertEqual(set(res), {"a", "b", "c"})
-        self.assertEqual(res["a"], "scan a")
-        self.assertEqual(sorted(calls), ["a", "b", "c"])
+    def test_runs_personas_parallel(self):
+        with mock.patch("src.subagent.run_subagent") as rs:
+            rs.side_effect = [("resumo recon", "done", None), ("resumo web", "done", None)]
+            out = parallel_delegate_tool(
+                {"tasks": [
+                    {"persona": "recon", "objective": "host A"},
+                    {"persona": "web", "objective": "host B"},
+                ]},
+                self._ctx(),
+            )
+        self.assertIn("resumo recon", out)
+        self.assertIn("resumo web", out)
+        self.assertIn("[recon]", out)
+        self.assertIn("[web]", out)
+        self.assertEqual(rs.call_count, 2)
 
-    def test_empty_hosts(self):
-        self.assertEqual(scan_hosts_parallel([], lambda h: "x"), {})
+    def test_unknown_persona(self):
+        out = parallel_delegate_tool({"tasks": [{"persona": "x", "objective": "a"}]}, self._ctx())
+        self.assertIn("ERRO", out)
 
-    def test_runs_all_hosts_with_gate(self):
-        def fake(host):
-            return f"scan {host}"
-
-        res = scan_hosts_parallel(["127.0.0.1", "10.0.0.5"], fake, gate=_running_gate())
-        self.assertEqual(res["127.0.0.1"], "scan 127.0.0.1")
-        self.assertEqual(res["10.0.0.5"], "scan 10.0.0.5")
-
-    def test_tool_error_is_captured(self):
-        def boom(host):
-            raise RuntimeError("falhou")
-
-        res = scan_hosts_parallel(["h1"], boom)
-        self.assertIn("ERRO", res["h1"])
+    def test_custom_tools(self):
+        with mock.patch("src.subagent.run_subagent") as rs:
+            rs.return_value = ("ok", "done", None)
+            out = parallel_delegate_tool(
+                {"tasks": [{"tools": ["nmap_scan"], "objective": "scan"}]},
+                self._ctx(),
+            )
+        self.assertIn("ok", out)
+        self.assertIn("[custom]", out)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestMultiHostScan(unittest.TestCase):
+    def _ctx(self):
+        reg = ToolRegistry(AuthorizationGate())
+        reg.register(Tool(
+            name="probe", description="p", parameters={},
+            func=lambda a: f"ok:{a['target']}", target_arg="target",
+        ))
+        return {"registry": reg, "gate": _gate_running()}
+
+    def test_scans_all_hosts(self):
+        out = multi_host_scan_tool(
+            {"hosts": ["1.1.1.1", "2.2.2.2"], "tool": "probe"}, self._ctx()
+        )
+        self.assertIn("ok:1.1.1.1", out)
+        self.assertIn("ok:2.2.2.2", out)
+
+    def test_unknown_tool(self):
+        out = multi_host_scan_tool({"hosts": ["1.1.1.1"], "tool": "nope"}, self._ctx())
+        self.assertIn("ERRO", out)
+
+    def test_missing_args(self):
+        self.assertIn("ERRO", multi_host_scan_tool({}, self._ctx()))
+
+    def test_string_hosts(self):
+        out = multi_host_scan_tool({"hosts": "1.1.1.1,2.2.2.2", "tool": "probe"}, self._ctx())
+        self.assertIn("ok:1.1.1.1", out)
+        self.assertIn("ok:2.2.2.2", out)

@@ -296,3 +296,59 @@ def build_agent_tools(registry: ToolRegistry, llm: Any, gate: Any, coder_llm: An
             func=lambda a: self_correct_tool(a, ctx),
         )
     )
+
+    # --- Paralelismo (import lazy p/ evitar ciclo de import) ---
+    from src.tools.parallel import multi_host_scan_tool, parallel_delegate_tool
+    registry.register(
+        Tool(
+            name="parallel_delegate",
+            description=(
+                "Dispara VÁRIOS sub-agentes (personas) em PARALELO e consolida os "
+                "resumos. 'tasks' = lista de {'persona' (recon/web/exploit/report) OU "
+                "'tools', 'objective', 'max_steps'?}. Use no início do engajamento para "
+                "rodar recon + web + exploit AO MESMO TEMPO em vez de uma a uma."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "tasks": {
+                        "type": "array",
+                        "description": "Subtarefas a rodar em paralelo.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "persona": {"type": "string"},
+                                "objective": {"type": "string"},
+                                "tools": {"type": "array", "items": {"type": "string"}},
+                                "max_steps": {"type": "integer"},
+                            },
+                        },
+                    },
+                },
+                "required": ["tasks"],
+            },
+            target_arg=None,
+            func=lambda a: parallel_delegate_tool(a, ctx),
+        )
+    )
+    registry.register(
+        Tool(
+            name="multi_host_scan",
+            description=(
+                "Roda UMA ferramenta determinística sobre N hosts em paralelo (threads). "
+                "'hosts' = lista (ou CSV) de IPs/hosts; 'tool' = nome da ferramenta com "
+                "target (nmap_scan, masscan_scan, whatweb_scan, version_cve_scan...). "
+                "Use para escanear vários hosts com a MESMA tool de uma vez."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "hosts": {"type": "array", "items": {"type": "string"}},
+                    "tool": {"type": "string"},
+                },
+                "required": ["hosts", "tool"],
+            },
+            target_arg=None,
+            func=lambda a: multi_host_scan_tool(a, ctx),
+        )
+    )

@@ -135,6 +135,9 @@ REGRAS DE ENGAJAMENTO (obrigatórias):
     - privesc: privesc_enum (rápido/direcionado) e linpeas_run (profundo, linpeas).
     Use run_command só para o que NÃO tem tool dedicada (ex.: responder, gobuster).
     Para descobrir o que está instalado, chame list_tools (opcional: filtre por categoria).
+    PARALELISMO: para escanear N hosts com a MESMA tool, use multi_host_scan (threads);
+    para tarefas INDEPENDENTES no início do engajamento (recon + web + exploit), dispare
+    parallel_delegate (personas em paralelo) em vez de rodar uma a uma.
 16. VERIFICAÇÃO E EVIDÊNCIA: antes de reportar um achado como vulnerabilidade REAL,
     use verify_finding (re-verifica porta aberta/CVE e marca confirmed/refuted) e
     capture_evidence (anexa prova HTTP ao achado). Achados 'confirmed' são fatos;

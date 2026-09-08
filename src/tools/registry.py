@@ -107,6 +107,10 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools)
 
+    def get(self, name: str) -> Tool | None:
+        """Devolve a tool pelo nome, ou None se não existir."""
+        return self._tools.get(name)
+
     def subset(self, names: list[str]) -> "ToolRegistry":
         """Devolve um novo registry com apenas as tools nomeadas (mesmo gate)."""
         sub = ToolRegistry(self.gate)

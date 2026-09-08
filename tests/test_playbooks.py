@@ -12,7 +12,8 @@ class TestDefaultPlaybooks(unittest.TestCase):
         self.assertEqual(set(DEFAULT_PLAYBOOKS), {
             "web-recon", "privesc-linux", "cve-chain", "vuln-research",
             "shodan-recon", "opencode-rce", "sqli-rce-lpe", "ssrf-cloud",
-            "upload-rce", "cve-pivot",
+            "upload-rce", "cve-pivot", "lateral-smb", "persistence-linux",
+            "ad-escalation",
         })
         for name, content in DEFAULT_PLAYBOOKS.items():
             self.assertTrue(content.strip(), f"{name} está vazio")

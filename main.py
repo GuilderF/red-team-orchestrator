@@ -48,6 +48,7 @@ from src.tools.ghdb import build_ghdb_tools
 from src.tools.exploit import build_exploit_tools
 from src.tools.attack import build_attack_tools
 from src.tools.pod import build_pod_tools
+from src.tools.llm_redteam import build_llm_redteam_tools
 from src.lessons import build_lessons_tools
 from src.tools.variant import build_variant_tools
 from src.subagent import build_agent_tools
@@ -155,6 +156,7 @@ def main() -> int:
     build_exploit_tools(registry)
     build_attack_tools(registry)
     build_pod_tools(registry)
+    build_llm_redteam_tools(registry)
     build_lessons_tools(registry)
     build_variant_tools(registry)
     build_agent_tools(registry, llm, gate, coder_llm=coder_llm)

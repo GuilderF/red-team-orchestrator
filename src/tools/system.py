@@ -28,6 +28,8 @@ MAX_OUTPUT = 8000
 DENYLIST = {
     "dd", "mkfs", "mkfs.ext4", "mkfs.btrfs", "mkfs.xfs", "mkfs.vfat",
     "shutdown", "reboot", "poweroff", "halt",
+    # criptomineração (recusada — consome GPU/CPU de forma maliciosa)
+    "xmrig", "cpuminer", "minerd", "xmr-stak", "ethminer", "t-rex", "phoenixminer",
 }
 
 # 'rm -rf' (ou variantes) em caminho de sistema/raiz.
@@ -69,6 +71,13 @@ def _first_binary(segment: str) -> str:
     return ""
 
 
+_CRYPTO_RE = re.compile(
+    r"\b(xmrig|cpuminer|minerd|xmr-stak|ethminer|t-rex|phoenixminer|monero|cryptonight)\b",
+    re.I,
+)
+_PAYLOAD_DEPLOY_RE = re.compile(r"\b(curl|wget)\b[^;]*\|\s*(sudo\s+)?(bash|sh|dash)\b", re.I)
+
+
 def _block_reason(command: str) -> str | None:
     """Razão do bloqueio, ou None se o comando é permitido."""
     for seg in re.split(r"[;|]", command):
@@ -77,6 +86,10 @@ def _block_reason(command: str) -> str | None:
             return f"comando '{base}' bloqueado (destruição irreversível do sistema)"
         if base == "rm" and _RM_FLAG_RE.search(seg) and _RM_DANGER_PATH_RE.search(seg):
             return "'rm -rf' em caminho de sistema/raiz bloqueado"
+    if _CRYPTO_RE.search(command):
+        return "criptomineração bloqueada"
+    if _PAYLOAD_DEPLOY_RE.search(command):
+        return "deploy de payload (curl|sh ou wget|sh) bloqueado"
     return None
 
 

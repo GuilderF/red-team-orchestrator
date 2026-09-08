@@ -32,6 +32,7 @@ from src import tor
 from src.findings import get_store
 from src.checkpoint import clear_checkpoint, load_checkpoint, save_checkpoint
 from src.mission_log import MissionLogger
+from src.observability import estimate_cost
 from src.targets import build_targets_tools
 from src.tools.network import build_network_tools
 from src.tools.batch import build_batch_tools
@@ -654,6 +655,8 @@ class AgentDriver:
             "current_model": self.current_model,
             "model_online": self._model_online(),
             "resumable": self._resumable,
+            "usage": self._base_llm.get_usage() if getattr(self, "_base_llm", None) else {},
+            "cost_usd": estimate_cost(self._base_llm.get_usage()) if getattr(self, "_base_llm", None) else 0.0,
         }
 
 

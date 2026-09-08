@@ -75,6 +75,39 @@
   var ring2 = ring(3.3, 0.02, Math.PI / 2.4, 0.35);
   var ring3 = ring(3.55, 0.015, Math.PI / 1.8, 0.25);
 
+  // Nuvem de partículas neurais girando ao redor (assinatura Skynet)
+  var NP = 240;
+  var pGeo = new THREE.BufferGeometry();
+  var pPos = new Float32Array(NP * 3);
+  for (var i = 0; i < NP; i++) {
+    var pr = 2.7 + Math.random() * 2.6;
+    var pth = Math.random() * Math.PI * 2;
+    var pph = Math.acos(2 * Math.random() - 1);
+    pPos[i * 3] = pr * Math.sin(pph) * Math.cos(pth);
+    pPos[i * 3 + 1] = pr * Math.sin(pph) * Math.sin(pth) * 0.65;
+    pPos[i * 3 + 2] = pr * Math.cos(pph);
+  }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  var pMat = new THREE.PointsMaterial({
+    color: 0xff8a30, size: 0.05, transparent: true, opacity: 0.65,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  var particles = new THREE.Points(pGeo, pMat);
+  root.add(particles);
+
+  // Ondas de energia pulsando a partir do núcleo
+  var pulses = [];
+  function spawnPulse() {
+    var r = new THREE.Mesh(
+      new THREE.TorusGeometry(0.25, 0.015, 8, 40),
+      new THREE.MeshBasicMaterial({ color: 0xff4a12, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending })
+    );
+    r.rotation.x = Math.PI / 2;
+    r.position.set(0, -0.5, 1.8);
+    root.add(r);
+    pulses.push({ m: r, s: 0.25 });
+  }
+
   var mode = 'idle';
   var t = 0;
   function setMode(m) {
@@ -123,6 +156,31 @@
     glow.material.opacity = mode === 'running' ? 0.34 : 0.22;
     eyeMat.opacity = mode === 'running' ? 0.65 + Math.sin(t * 10) * 0.3 : 0.55 + Math.sin(t * 1.6) * 0.14;
     coreLight.intensity = mode === 'running' ? 2.6 : 1.5;
+
+    // partículas: rotação orbital ao redor do robô
+    var ppos = particles.geometry.attributes.position.array;
+    for (var i = 0; i < NP; i++) {
+      var px = ppos[i * 3], pz = ppos[i * 3 + 2];
+      var ca = Math.cos(0.003 * sp), sa = Math.sin(0.003 * sp);
+      ppos[i * 3] = px * ca - pz * sa;
+      ppos[i * 3 + 2] = px * sa + pz * ca;
+    }
+    particles.geometry.attributes.position.needsUpdate = true;
+    particles.rotation.z += 0.001 * sp;
+
+    // ondas de energia expandindo a partir do núcleo
+    if (mode === 'running' ? Math.random() < 0.12 : Math.random() < 0.03) spawnPulse();
+    for (var j = pulses.length - 1; j >= 0; j--) {
+      var p = pulses[j];
+      p.s += 0.02 * (mode === 'running' ? 3 : 1.2);
+      p.m.scale.setScalar(p.s);
+      p.m.material.opacity = Math.max(0, 0.6 * (1 - p.s / 4));
+      if (p.s > 4 || p.m.material.opacity <= 0) {
+        root.remove(p.m);
+        pulses.splice(j, 1);
+      }
+    }
+
     renderer.render(scene, camera);
   }
   animate();

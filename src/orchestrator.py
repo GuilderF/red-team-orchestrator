@@ -10,6 +10,7 @@ from typing import Any, Callable, Protocol
 from src.gate import AuthorizationGate, GateError
 from src.findings import get_store
 from src.guard import guard_tool_output
+from src.compress import compress_tool_output
 from src.llm import LLMError
 from src.tools.registry import ToolRegistry
 
@@ -381,7 +382,7 @@ class Orchestrator:
                         else:
                             # dispatch() impõe o gate; GateError propaga (bloqueio).
                             new_call = True
-                            observation = guard_tool_output(self.registry.dispatch(name, args))
+                            observation = guard_tool_output(compress_tool_output(self.registry.dispatch(name, args)))
                             self._seen_calls[key] = (steps, observation)
                         self._emit("tool_result", observation)
                         step_calls.append({"name": name, "arguments": args})

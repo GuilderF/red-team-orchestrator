@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS techniques (
     note TEXT,
     created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_type TEXT,
+    technique TEXT,
+    cve TEXT,
+    outcome TEXT,
+    note TEXT,
+    created_at TEXT
+);
 """
 
 _SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -295,6 +304,7 @@ class FindingsStore:
         self._conn.execute("DELETE FROM targets")
         self._conn.execute("DELETE FROM plan")
         self._conn.execute("DELETE FROM techniques")
+        self._conn.execute("DELETE FROM lessons")
         self._conn.commit()
 
     # ------------------------------------------------------------------
@@ -318,6 +328,51 @@ class FindingsStore:
 
     def clear_techniques(self) -> None:
         self._conn.execute("DELETE FROM techniques")
+        self._conn.commit()
+
+    # ------------------------------------------------------------------
+    # Lições aprendidas (memória cross-missão: o que funcionou p/ reuso)
+    # ------------------------------------------------------------------
+    def record_lesson(self, host_type: str, technique: str | None = None,
+                      cve: str | None = None, outcome: str | None = None,
+                      note: str | None = None) -> int | None:
+        created = datetime.datetime.now(datetime.UTC).isoformat()
+        cur = self._conn.execute(
+            "INSERT INTO lessons (host_type, technique, cve, outcome, note, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (host_type, technique, cve, outcome, note, created),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def list_lessons(self) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT host_type, technique, cve, outcome, note FROM lessons ORDER BY id DESC"
+        ).fetchall()
+        return [{"host_type": r[0], "technique": r[1], "cve": r[2],
+                 "outcome": r[3], "note": r[4]} for r in rows]
+
+    def query_lessons(self, host_type: str | None = None,
+                      technique: str | None = None,
+                      cve: str | None = None) -> list[dict]:
+        q = "SELECT host_type, technique, cve, outcome, note FROM lessons WHERE 1=1"
+        args: list[str] = []
+        if host_type:
+            q += " AND host_type = ?"
+            args.append(host_type)
+        if technique:
+            q += " AND technique = ?"
+            args.append(technique)
+        if cve:
+            q += " AND cve = ?"
+            args.append(cve)
+        q += " ORDER BY id DESC"
+        rows = self._conn.execute(q, args).fetchall()
+        return [{"host_type": r[0], "technique": r[1], "cve": r[2],
+                 "outcome": r[3], "note": r[4]} for r in rows]
+
+    def clear_lessons(self) -> None:
+        self._conn.execute("DELETE FROM lessons")
         self._conn.commit()
 
     def close(self) -> None:

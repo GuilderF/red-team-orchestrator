@@ -82,6 +82,16 @@ class TestFindingsStore(unittest.TestCase):
         s.clear()
         self.assertEqual(s.count(), 0)
 
+    def test_report_includes_cvss(self):
+        from unittest import mock
+        s = self._store()
+        s.add_finding("h1", "RCE", cve="CVE-2024-6387", severity="critical")
+        with mock.patch("src.cve_db.query_cve",
+                        return_value={"cvss": 9.8, "severity": "critical"}):
+            r = s.report()
+        self.assertIn("CVE-2024-6387", r)
+        self.assertIn("CVSS 9.8", r)
+
 
 class TestFindingsTools(unittest.TestCase):
     def setUp(self):

@@ -69,6 +69,19 @@ def _sev_key(sev: str | None) -> int:
 _VULN_SEVS = {"critical", "high", "medium"}
 
 
+def _cve_meta(cve_id: str) -> str:
+    """Nota 'CVSS X.X (severity)' para uma CVE, via cve.db ('' se ausente/erro)."""
+    try:
+        from src.cve_db import query_cve
+        m = query_cve(cve_id)
+    except Exception:  # noqa: BLE001 - nunca quebrar o relatório por CVSS
+        return ""
+    if not m or m.get("cvss") is None:
+        return ""
+    sev = m.get("severity") or ""
+    return f" CVSS {m['cvss']:.1f} ({sev})"
+
+
 def _verdict(findings: list[dict]) -> tuple[bool, dict[str, int]]:
     """(vulnerável?, contagem por severidade). Ignora achados não verificados/refutados."""
     counts: dict[str, int] = {}
@@ -238,7 +251,9 @@ class FindingsStore:
             lines.append(f"[{h}] — {len(findings)} achado(s) [{sev_str}] → {verdict}")
             for f in findings:
                 sev = f" [{f['severity']}]" if f.get("severity") else ""
-                cve = f" ({f['cve']})" if f.get("cve") else ""
+                cve = ""
+                if f.get("cve"):
+                    cve = f" ({f['cve']})" + _cve_meta(f["cve"])
                 port = f" porta {f['port']}" if f.get("port") else ""
                 status = f.get("status") or "open"
                 st = "" if status == "open" else f" [{status}]"

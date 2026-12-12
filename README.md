@@ -1,20 +1,32 @@
 # Agente Orquestrador Autônomo de Red Team (Ultron)
 
+![Banner do Red Team Orchestrator](assets/banner.webp)
+
+![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white) ![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-red) ![Licença MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-green) ![Status](https://img.shields.io/badge/Status-Ativo-success)
+
+
+
 Orquestrador baseado em loop ReAct, alimentado por um LLM local rodando num pod
 RunPod (Qwen3.6-35B-A3B, GGUF Q4_K_M via llama.cpp CUDA). Interface web em tempo
 real (chat + pensamentos do modelo em streaming + stepper de estados).
 
+
 O gate de autorização é uma máquina de estados imposta NO CÓDIGO: nenhuma
 ferramenta executa antes de o objetivo ser declarado e confirmado (RUNNING).
 
+
 ## Fluxo
 
+
 IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
+
 
 - `python3 webui.py`  -> interface web em http://127.0.0.1:9000
 - `python3 main.py`  -> CLI interativo
 
+
 ## Capacidades (52 tools)
+
 
 - Recon: nmap (ping sweep/connect/SYN), masscan, local_network, subfinder, nikto, ffuf.
 - HTTP/TLS: http_probe/request/headers, tls_config, cert_check.
@@ -39,52 +51,19 @@ IDLE -> declarar objetivo -> confirmar -> RUNNING -> DONE/STOPPED
 - **Memória**: `recall` consulta achados de missões anteriores (memory.db persistente).
 - Meta: `suggest_models`, `delegate_subtask` (worker 1.5B).
 
+
 ## Lab de vuln research (local ~/ultron-lab)
+
 
 O módulo de pesquisa de vulnerabilidades NÃO catalogadas (0-days/RCE) vive no
 diretório local `~/ultron-lab`. As tools de engenharia reversa ficam disponíveis
 quando o marcador `.ultron-lab` existe na raiz do lab (detectado em `~/ultron-lab`
 por padrão, configurável via `lab.mount_point`).
 
+
 Estrutura do lab: `targets/` (binários alvo, um subdir por alvo), `tools/`
 (ferramentas portáteis — ex.: ghidra), `projects/` (projetos ghidra),
 `findings/` (candidatos a 0-day), `reports/`, `data/`.
 
+
 Fluxo por alvo: `bin_info` → `check_hardening` → `list_functions` →
-`find_dangerous_calls` → `ghidra_analyze` (decompila N funções em C) →
-`ghidra_decompile` (audita uma função específica). A tool `lab_status` está
-sempre disponível e diz se o lab está disponível.
-
-## Confiabilidade
-
-- **Sumarização de contexto**: turnos descartados viram resumo (não se perdem).
-- **Checkpoint/resume**: missão que estoura max_steps pode ser retomada (botão RETOMAR).
-- **Parada**: botão PARAR interrompe o loop no próximo passo.
-- **Mission log** (JSON em `logs/missions/`): steps, raciocínio, tools, erros.
-- **Exportar relatório** (.md) e contador de tokens/tempo por missão.
-
-## Arquivos de estado (em ~/.redteam/, nunca versionados)
-
-- `findings.db` (fonte de verdade da missão atual), `memory.db` (cross-mission),
-  `checkpoint.json`, `evidence/`, `sudo_pass`, `hf_token`, `runpod_api_key`.
-
-## Configuração
-
-`config.json` (segredos; fora do git) — modelo ativo, URL remota do pod, worker.
-Use `config.example.json` como modelo.
-
-## Testes
-
-`python3 -m unittest discover -s tests`  (294 verdes)
-
-## Aviso
-
-Opere somente em alvos explicitamente autorizados. O gate limita a execução,
-mas a responsabilidade legal e ética do uso é do operador.
-
-
----
-
-**Autor:** Victor Sansalone
-
-> Projeto educacional, para estudo e uso exclusivamente em laboratório próprio ou em ambientes com autorização expressa e documentada. Não utilize contra sistemas de terceiros sem autorização.

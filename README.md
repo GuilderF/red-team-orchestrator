@@ -81,3 +81,10 @@ Use `config.example.json` como modelo.
 
 Opere somente em alvos explicitamente autorizados. O gate limita a execução,
 mas a responsabilidade legal e ética do uso é do operador.
+
+
+---
+
+**Autor:** Victor Sansalone
+
+> Projeto educacional, para estudo e uso exclusivamente em laboratório próprio ou em ambientes com autorização expressa e documentada. Não utilize contra sistemas de terceiros sem autorização.

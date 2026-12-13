@@ -12,7 +12,7 @@ Onde pegar: console RunPod -> Settings -> API Keys -> Create.
 
 from __future__ import annotations
 
-import json
+import json, os
 import subprocess
 import sys
 import time
@@ -20,8 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-POD_ID = "enlfjhiquwdhj7"
-SSH_USER = "enlfjhiquwdhj7-6441231b"
+POD_ID = os.environ.get("RUNPOD_POD_ID", "<RUNPOD_POD_ID>")  # defina no ambiente
+SSH_USER = os.environ.get("RUNPOD_SSH_USER", "<RUNPOD_SSH_USER>")  # defina no ambiente
 SSH_KEY = str(Path.home() / ".ssh" / "id_ed25519")
 API_KEY_FILE = Path.home() / ".redteam" / "runpod_api_key"
 GRAPHQL_URL = "https://api.runpod.io/graphql"
